@@ -1,0 +1,56 @@
+mzycTransit — 第三方素材声明 / Third-Party Notices
+===================================================
+
+本模组的杆件与红绿灯方块模型及其贴图，来自素材包「授权模型20261201」，
+原始出处为：
+
+    JINZAI Traffic Lights（津仔的交通灯）
+    源码:    https://github.com/crazyjinzai/JINZAI_traffic_lights
+    发布页:  https://modrinth.com/mod/jinzai-traffic-lights
+    版本:    2.1.50
+    美术素材版权: Crzay津仔
+    代码/配置版权: QiZhang
+    许可:    MIT License, Copyright (c) 2026 crazyjinzai, QiZhang
+
+本次导入的模型（Blockbench 工程 → Minecraft 1.20.4 方块模型）：
+
+    bd_pole_1.bbmodel                 → mzyctransit:bd_pole_1        粗灰色圆杆
+    bd_pole_2.bbmodel                 → mzyctransit:bd_pole_2        细灰色杆
+    bd_pole_3.bbmodel                 → mzyctransit:bd_pole_3        细灰色弯杆
+    bd_pole_5.bbmodel                 → mzyctransit:bd_pole_5        细灰色横杆
+    jinzai_traffic_light_c3.bbmodel   → mzyctransit:traffic_light_c3  圆框红绿灯
+    jinzai_traffic_light_h10.bbmodel  → mzyctransit:traffic_light_h10 圆框横型红绿灯
+    jinzai_traffic_light_r2.bbmodel   → mzyctransit:traffic_light_r2  新版无框人行道红绿灯
+
+转换与修改内容（均由 mzycAB 完成，脚本见 tools/import_bbmodels.ps1）：
+
+    1. 内嵌贴图抽出为 assets/mzyctransit/textures/block/<name>.png，贴图本身未改动；
+    2. UV 由贴图像素坐标换算为 Minecraft 模型的 0..16 坐标，元素旋转原样导入；
+    3. 1.20.4 方块模型的面不支持 UV 旋转（rotation 字段），故去掉 BB 的面旋转；
+       已确认受影响的面（仅 c3）在贴图上均为纯色区块，去掉后视觉无差异；
+    4. 碰撞箱由每个 cube 元素（含 element rotation 的 8 角包围盒）生成，
+       并裁剪到方块格 0..16 内（模型伸到格外的部分只渲染、不参与碰撞）。
+
+
+MIT License
+-----------
+
+Copyright (c) 2026 crazyjinzai, QiZhang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

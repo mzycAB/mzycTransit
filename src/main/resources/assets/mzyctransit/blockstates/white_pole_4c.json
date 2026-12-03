@@ -1,0 +1,8 @@
+{
+	"variants": {
+		"facing=north": {"model": "mzyctransit:block/white_pole_4c"},
+		"facing=east": {"model": "mzyctransit:block/white_pole_4c", "y": 90},
+		"facing=south": {"model": "mzyctransit:block/white_pole_4c", "y": 180},
+		"facing=west": {"model": "mzyctransit:block/white_pole_4c", "y": 270}
+	}
+}
