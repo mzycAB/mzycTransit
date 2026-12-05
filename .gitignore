@@ -31,6 +31,8 @@ bin/
 # fabric
 
 run/
+.fabric/
+remappedSrc/
 
 # java
 
@@ -38,6 +40,13 @@ hs_err_*.log
 replay_*.log
 *.hprof
 *.jfr
+*.class
+
+# python（tools 下的辅助脚本产生的缓存与预览图）
+
+__pycache__/
+*.pyc
+tools/preview_*.png
 
 # logs
 

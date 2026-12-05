@@ -18,7 +18,8 @@ import java.util.List;
  * <p>预设里没有本向左转相位时（相位 1 两侧、相位 2 东西、相位 3 南北），该向左转与调头灯
  * 改跟随本向直行段，即与同向直行灯同步亮绿（绿 26 秒 → 黄 3 秒 → 红）。</p>
  *
- * <p>预设周期分别是 58 / 72 / 72 / 86 秒。相位表在类加载时按 tick 展开成数组，
+ * <p>预设周期分别是 58 / 72 / 72 / 86 秒；相位 5 特殊：全部灯黄灯 1 秒亮、1 秒暗循环，
+ * 接进 MTR 闭塞区间时按绿灯放行。相位表在类加载时按 tick 展开成数组，
  * 之后每帧查询只做一次数组下标，没有逐帧算术。</p>
  */
 public final class TrafficLightPlan {
@@ -52,7 +53,53 @@ public final class TrafficLightPlan {
 		}
 	}
 
-	public static final int PRESET_COUNT = 4;
+	/**
+	 * 直行灯的灯面样式：圆圈灯镜 / 直行箭头 / 电车竖条（有轨电车专用信号）。
+	 *
+	 * <p>电车样式按 CJ/T 539—2019《有轨电车信号系统通用技术条件》8.2.5：允许通行为白色竖线，
+	 * 禁止通行为蓝色横线，通行向禁止过渡时显示黄色圆灯。竖条与横条不显示倒计时。</p>
+	 */
+	public enum StraightStyle {
+		CIRCLE("circle"), ARROW("arrow"), TRAM("tram");
+
+		private final String id;
+
+		StraightStyle(String id) {
+			this.id = id;
+		}
+
+		public String id() {
+			return this.id;
+		}
+
+		public static StraightStyle byId(String id) {
+			for (StraightStyle style : values()) {
+				if (style.id.equals(id)) {
+					return style;
+				}
+			}
+			return CIRCLE;
+		}
+
+		/** 由网络包里的序号还原，越界一律按圆圈版处理。 */
+		public static StraightStyle byOrdinal(int ordinal) {
+			StraightStyle[] values = values();
+			return ordinal >= 0 && ordinal < values.length ? values[ordinal] : CIRCLE;
+		}
+	}
+
+	public static final int PRESET_COUNT = 5;
+
+	/**
+	 * 相位 5：不管方向与功能，一律黄灯 1 秒亮、1 秒暗循环。
+	 *
+	 * <p>它给还没接进自定义相位板的路口用：灯只黄闪，提醒司机“此处信号未配置”；
+	 * 一旦这盏灯被 MTR 的彩色信号连接器绑进闭塞区间，服务端直接按绿灯放行
+	 * （见 {@code StopBindingServer#lightPhase}）。</p>
+	 */
+	public static final int FLASHING_PRESET = 5;
+	private static final int FLASH_ON_TICKS = 20;
+	private static final int FLASH_PERIOD_TICKS = 40;
 
 	/** 相位段时长（tick，20 tick = 1 秒）：直行绿 26 秒、左转绿 11 秒，黄灯一律 3 秒。 */
 	private static final int YELLOW_TICKS = 60;
@@ -67,6 +114,7 @@ public final class TrafficLightPlan {
 	private static final byte GREEN = 0;
 	private static final byte YELLOW = 1;
 	private static final byte RED = 2;
+	private static final byte DARK = 3;
 
 	private record Step(Axis axis, boolean left, int greenTicks) {
 	}
@@ -75,7 +123,7 @@ public final class TrafficLightPlan {
 	private static final int FUNCTION_COUNT = Function.values().length;
 
 	/**
-	 * 四个预设的相位段序列。
+	 * 相位 1..4 的相位段序列（相位 5 黄闪另算）。
 	 *
 	 * <p>相位 1：南北直行 → 东西直行；相位 2：南北直行 → 南北左转 → 东西直行；
 	 * 相位 3：南北直行 → 东西直行 → 东西左转；
@@ -135,6 +183,11 @@ public final class TrafficLightPlan {
 	 * @param gameTime 世界总刻
 	 */
 	public static Display displayOf(int preset, Axis axis, Function function, long gameTime) {
+		if (preset == FLASHING_PRESET) {
+			return Math.floorMod(gameTime, (long) FLASH_PERIOD_TICKS) < FLASH_ON_TICKS
+					? Display.YELLOW
+					: Display.FLASH_DARK;
+		}
 		Plan plan = PLANS[index(preset, axis, function)];
 		int t = (int) Math.floorMod(gameTime, (long) plan.period);
 		byte color = plan.color[t];
@@ -146,15 +199,6 @@ public final class TrafficLightPlan {
 			return Display.YELLOW;
 		}
 		return digit <= RED_DIGITS ? Display.redWith(digit) : Display.RED;
-	}
-
-	/** 某道灯一个完整周期的长度（tick），仅用于核对相位表。 */
-	public static int periodOf(int preset) {
-		int total = 0;
-		for (Step step : PRESETS.get(preset - 1)) {
-			total += step.greenTicks() + YELLOW_TICKS;
-		}
-		return total;
 	}
 
 	private static int[][][][] buildSources() {
@@ -184,6 +228,14 @@ public final class TrafficLightPlan {
 		follow(table, 2, Axis.EW, Function.RIGHT, 2);
 		follow(table, 3, Axis.NS, Function.RIGHT, 1, 3);
 		follow(table, 3, Axis.EW, Function.RIGHT, 1, 3);
+
+		// 相位 5（黄闪）：八道灯都算“有相位”，挂到占位段 0 上；
+		// displayOf 对它直接走黄闪分支，不读这张表。
+		for (Axis axis : Axis.values()) {
+			for (Function function : Function.values()) {
+				follow(table, FLASHING_PRESET - 1, axis, function, 0);
+			}
+		}
 		return table;
 	}
 
@@ -220,6 +272,14 @@ public final class TrafficLightPlan {
 	}
 
 	private static Plan buildPlan(int preset, Axis axis, Function function) {
+		if (preset == FLASHING_PRESET) {
+			byte[] color = new byte[FLASH_PERIOD_TICKS];
+			Arrays.fill(color, 0, FLASH_ON_TICKS, YELLOW);
+			Arrays.fill(color, FLASH_ON_TICKS, FLASH_PERIOD_TICKS, DARK);
+			int[] remaining = new int[FLASH_PERIOD_TICKS];
+			Arrays.fill(remaining, FLASH_PERIOD_TICKS + 400);
+			return new Plan(FLASH_PERIOD_TICKS, color, remaining);
+		}
 		List<Step> steps = PRESETS.get(preset - 1);
 		int[] starts = new int[steps.size()];
 		int cursor = 0;

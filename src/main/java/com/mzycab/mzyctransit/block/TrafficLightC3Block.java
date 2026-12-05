@@ -60,7 +60,15 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 	}
 
 	public TrafficLightC3Block(BlockBehaviour.Properties properties) {
-		super(properties, ModelShapes.TRAFFIC_LIGHT_C3);
+		this(properties, ModelShapes.TRAFFIC_LIGHT_C3);
+	}
+
+	/**
+	 * 指定包围盒的构造：黄色红绿灯（c5）与竖向红绿灯（c3）的灯腔、灯圈逐块一致，
+	 * 只有外壳差十几块，所以两套灯共用这里的相位、开关机与显示承载实体，仅换形状表。
+	 */
+	protected TrafficLightC3Block(BlockBehaviour.Properties properties, double[][] boxes) {
+		super(properties, boxes);
 	}
 
 	/**
@@ -88,6 +96,15 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 		return Display.redWith(RED_NUMBERS - (int) ((e - digitsStart) / COUNTDOWN_STEP_TICKS));
 	}
 
+	/**
+	 * 写进方块状态的“亮灯”形态：相位 5 的黄闪熄灭半周期不是一个可保存的开关状态，
+	 * 放置时统一记成黄灯，避免石斧把“暗着的一瞬间”误判成关机。
+	 */
+	public Display litPhaseOf(long gameTime) {
+		Display display = phaseOf(gameTime);
+		return display == Display.FLASH_DARK ? Display.YELLOW : display;
+	}
+
 	@Override
 	protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
 		return CODEC;
@@ -111,7 +128,7 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 	@Override
 	public BlockState getStateForPlacement(BlockPlaceContext context) {
 		return super.getStateForPlacement(context)
-				.setValue(DISPLAY, phaseOf(context.getLevel().getGameTime()));
+				.setValue(DISPLAY, litPhaseOf(context.getLevel().getGameTime()));
 	}
 
 	/**
@@ -127,7 +144,7 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 		}
 		if (!level.isClientSide) {
 			boolean turningOn = state.getValue(DISPLAY) == Display.OFF;
-			Display target = turningOn ? phaseOf(level.getGameTime()) : Display.OFF;
+			Display target = turningOn ? litPhaseOf(level.getGameTime()) : Display.OFF;
 			level.setBlock(pos, state.setValue(DISPLAY, target), Block.UPDATE_CLIENTS);
 			level.playSound(null, pos, SoundEvents.AXE_STRIP, SoundSource.BLOCKS, 1.0F, 1.0F);
 		}

@@ -30,6 +30,12 @@ dependencies {
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// MTR（我的世界铁路）：只用于编译期引用其列车模拟、轨道数据与仪表板界面。
+	// 运行期由玩家自己安装 MTR，本模组不打包它；未安装时相关功能自动失效。
+	// modCompileOnly 会让 Loom 把这份 intermediary 发布的 jar 重新映射成工程使用的
+	// Mojang 官方名，这样客户端界面类（WidgetMap / DashboardList 等）才能直接引用。
+	modCompileOnly files("libs/mtr-4.0.5.jar")
 }
 
 processResources {
