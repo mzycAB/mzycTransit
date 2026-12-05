@@ -54,3 +54,55 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Minecraft Transit Railway (MTR) — 界面代码来源
+===================================================
+
+本模组的「自定义相位板」控制界面（CustomPhaseDashboardScreen）直接复用并改编了
+Minecraft Transit Railway 的铁路仪表板实现，包括但不限于：
+  - org.mtr.mod.screen.DashboardScreen 的整体布局（左侧 144 像素面板、顶部页签、底部操作行）
+  - org.mtr.mod.screen.WidgetMap 世界地图（拖拽平移、滚轮缩放、地图瓦片绘制）
+  - org.mtr.mod.screen.DashboardList 列表控件（搜索、翻页、悬浮操作图标）
+  - org.mtr.mod.screen.WidgetColorSelector 颜色选择器
+  - org.mtr.mapping.* 映射层与 org.mtr.mod.client.IDrawing 绘制工具
+  - 自定义相位板物品的贴图：取自 mtr:item/dashboard 的底板（assets/mtr/textures/item/dashboard.png），
+    复制为 assets/mzyctransit/textures/item/custom_phase_board.png 并去掉 MTR 的车头图标层
+
+信号连接器 / 信号移除器复制品（mzyctransit:signal_connector_<颜色> / signal_remover_<颜色>）：
+  - 物品类直接继承 org.mtr.mod.item.ItemSignalModifier（以及 ItemNodeModifierBase /
+    ItemBlockClickingBase / ItemExtension），只在 MTR 已安装时注册；没有复制或修改 MTR 的代码，
+    没有修改 MTR 原版物品的任何行为
+  - 物品模型复制自 MTR 的 assets/mtr/models/item/signal_connector_*.json 与
+    signal_remover_*.json（仅把 overrides 里的 model 指向本模组同名模型）
+  - 物品贴图不复制，模型直接引用 MTR 自己的 mtr:item/signal_connector、mtr:item/rail_remover、
+    mtr:item/rail_connector_selected、mtr:item/rail_remover_selected
+  - 物品显示名参考 MTR 的中文/英文命名，并在前面加「红绿灯」以便区分
+    （「红绿灯信号连接器（白色）」/「红绿灯信号移除器（黑色）」）
+
+    项目:    Minecraft Transit Railway
+    源码:    https://github.com/jonafanho/Minecraft-Transit-Railway
+    版本:    4.0.5（仅编译期依赖，运行时由玩家自行安装 MTR）
+    许可:    MIT License, Copyright (c) 2022 Jonathan Ho
+
+MIT License
+-----------
+
+Copyright (c) 2022 Jonathan Ho
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

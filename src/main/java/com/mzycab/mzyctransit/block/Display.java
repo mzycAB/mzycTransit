@@ -13,6 +13,8 @@ public enum Display implements StringRepresentable {
 	GREEN_06("green_06"), GREEN_05("green_05"), GREEN_04("green_04"), GREEN_03("green_03"),
 	GREEN_02("green_02"), GREEN_01("green_01"),
 	YELLOW("yellow"),
+	/** 相位 5 黄闪的熄灭半周期：不画灯镜，但整盏灯仍算“开机”。 */
+	FLASH_DARK("flash_dark"),
 	RED("red"),
 	RED_15("red_15"), RED_14("red_14"), RED_13("red_13"), RED_12("red_12"), RED_11("red_11"),
 	RED_10("red_10"), RED_09("red_09"), RED_08("red_08"), RED_07("red_07"), RED_06("red_06"),
@@ -25,9 +27,29 @@ public enum Display implements StringRepresentable {
 			RED_05, RED_04, RED_03, RED_02, RED_01 };
 
 	private final String name;
+	/** 构造期算好的分类，热路径（每帧渲染、每 tick 拦车）不必再比较字符串。 */
+	private final boolean greenFamily;
+	private final boolean redFamily;
 
 	Display(String name) {
 		this.name = name;
+		this.greenFamily = name.startsWith("green");
+		this.redFamily = name.startsWith("red");
+	}
+
+	/** 绿灯（含倒计时）——与旧代码 {@code getSerializedName().startsWith("green")} 等价。 */
+	public boolean isGreenFamily() {
+		return this.greenFamily;
+	}
+
+	/** 红灯（含倒计时）——与旧代码 {@code getSerializedName().startsWith("red")} 等价。 */
+	public boolean isRedFamily() {
+		return this.redFamily;
+	}
+
+	/** 纯黄灯（不含相位 5 的熄灭半周期）。 */
+	public boolean isYellow() {
+		return this == YELLOW;
 	}
 
 	/** 绿灯 + 倒计时 n（1~10）。 */
@@ -35,8 +57,13 @@ public enum Display implements StringRepresentable {
 		return GREENS[10 - count];
 	}
 
-	/** 红灯 + 倒计时 n（1~15）。 */
+	/** 红灯 + 倒计时 n（1~15）。全模组的红灯读秒上限都是 15，超过 15 秒只亮红灯不读数。 */
 	public static Display redWith(int count) {
+		if (count < 1) {
+			count = 1;
+		} else if (count > 15) {
+			count = 15;
+		}
 		return REDS[15 - count];
 	}
 
