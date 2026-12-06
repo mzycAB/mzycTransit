@@ -1,0 +1,231 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "lens": "mzyctransit:block/traffic_light_c3_lens_green",
+    "particle": "mzyctransit:block/traffic_light_c3"
+  },
+  "display": {
+    "thirdperson_righthand": {
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "thirdperson_lefthand": {
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "firstperson_righthand": {
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "firstperson_lefthand": {
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "gui": {
+      "rotation": [
+        30,
+        -135,
+        0
+      ],
+      "translation": [
+        2.75,
+        -2,
+        0
+      ],
+      "scale": [
+        0.56,
+        0.56,
+        0.56
+      ]
+    },
+    "head": {
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "fixed": {
+      "translation": [
+        0,
+        3,
+        -1
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    }
+  },
+  "elements": [
+    {
+      "from": [
+        7.6,
+        -2.7478,
+        12.9
+      ],
+      "to": [
+        8.4,
+        1.2522,
+        12.9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7.8,
+            7.8,
+            8.2,
+            8.2
+          ],
+          "texture": "#lens"
+        }
+      }
+    },
+    {
+      "from": [
+        8.6606,
+        -0.3784,
+        12.9
+      ],
+      "to": [
+        9.4606,
+        2.6216,
+        12.9
+      ],
+      "rotation": {
+        "origin": [
+          9.0606,
+          1.1216,
+          12.9
+        ],
+        "axis": "z",
+        "angle": 45.0
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            7.8,
+            7.8,
+            8.2,
+            8.2
+          ],
+          "texture": "#lens"
+        }
+      }
+    },
+    {
+      "from": [
+        5.4394,
+        0.7216,
+        12.9
+      ],
+      "to": [
+        8.4394,
+        1.5216,
+        12.9
+      ],
+      "rotation": {
+        "origin": [
+          6.9394,
+          1.1216,
+          12.9
+        ],
+        "axis": "z",
+        "angle": 45.0
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            7.8,
+            7.8,
+            8.2,
+            8.2
+          ],
+          "texture": "#lens"
+        }
+      }
+    },
+    {
+      "from": [
+        7.6,
+        1.7822,
+        12.9
+      ],
+      "to": [
+        8.4,
+        2.5822,
+        12.9
+      ],
+      "rotation": {
+        "origin": [
+          8.0,
+          2.1822,
+          12.9
+        ],
+        "axis": "z",
+        "angle": 45.0
+      },
+      "faces": {
+        "north": {
+          "uv": [
+            7.8,
+            7.8,
+            8.2,
+            8.2
+          ],
+          "texture": "#lens"
+        }
+      }
+    }
+  ]
+}

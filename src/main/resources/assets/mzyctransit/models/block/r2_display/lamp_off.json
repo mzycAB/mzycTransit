@@ -1,0 +1,59 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "red": "mzyctransit:block/r2_ped_red",
+    "green": "mzyctransit:block/r2_ped_green",
+    "off": "mzyctransit:block/r2_ped_off",
+    "particle": "mzyctransit:block/traffic_light_r2"
+  },
+  "elements": [
+    {
+      "from": [
+        5,
+        10,
+        12.94
+      ],
+      "to": [
+        11.0,
+        14,
+        12.94
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#off"
+        }
+      }
+    },
+    {
+      "from": [
+        5,
+        2,
+        12.94
+      ],
+      "to": [
+        11.0,
+        6,
+        12.94
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#off"
+        }
+      }
+    }
+  ]
+}

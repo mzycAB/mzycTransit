@@ -1,0 +1,8 @@
+{
+	"variants": {
+		"facing=north": {"model": "mzyctransit:block/bd_pole_20"},
+		"facing=east": {"model": "mzyctransit:block/bd_pole_20", "y": 90},
+		"facing=south": {"model": "mzyctransit:block/bd_pole_20", "y": 180},
+		"facing=west": {"model": "mzyctransit:block/bd_pole_20", "y": 270}
+	}
+}

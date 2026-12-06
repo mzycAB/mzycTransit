@@ -1,0 +1,48 @@
+package com.mzycab.mzyctransit.block;
+
+import com.mzycab.mzyctransit.phase6.Phase6Lookup;
+import com.mzycab.mzyctransit.phase6.Phase6Sequence;
+import com.mzycab.mzyctransit.phase6.Phase6View;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+
+/**
+ * 相位 6 的人行红绿灯：默认常红；所绑按钮一按、同组车道灯转红的那一刻转绿，
+ * 亮人行绿灯时长（默认 20 秒，末 15 秒黄色读秒 15→01、末 3 秒人形闪）后转红，
+ * 车道灯再多等 1 秒缓冲才回绿。
+ */
+public class TrafficLightR2Phase6Block extends TrafficLightR2PlanBlock implements Phase6Light {
+	public TrafficLightR2Phase6Block(BlockBehaviour.Properties properties, TrafficLightPlan.Axis axis) {
+		super(properties, axis, 1);
+	}
+
+	/** 方块状态只区分开机 / 关机：相位 6 的人行灯开机后至少是红灯。 */
+	@Override
+	public Display phaseOf(long gameTime) {
+		return Display.RED;
+	}
+
+	@Override
+	public Display phaseAt(Level level, BlockPos pos, long gameTime) {
+		Phase6View view = Phase6Lookup.view(level, pos);
+		return Phase6Sequence.pedestrianDisplay(view.pedGreenTicks(), view.triggerTime(), gameTime);
+	}
+
+	/** 人行绿灯剩余 tick（绿灯读秒与末段闪烁都用它）；不跟相位表走。 */
+	@Override
+	public int greenRemaining(long gameTime) {
+		return 0;
+	}
+
+	@Override
+	public int greenRemainingAt(Level level, BlockPos pos, long gameTime) {
+		Phase6View view = Phase6Lookup.view(level, pos);
+		return Phase6Sequence.pedestrianGreenRemaining(view.pedGreenTicks(), view.triggerTime(), gameTime);
+	}
+
+	@Override
+	public boolean pedestrian() {
+		return true;
+	}
+}
