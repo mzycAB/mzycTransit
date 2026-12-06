@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.mzycab.mzyctransit.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "VehicleStopMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

@@ -1,0 +1,22 @@
+{
+	"parent": "minecraft:block/block",
+	"textures": {
+		"0": "mzyctransit:block/bd_pole_5",
+		"particle": "mzyctransit:block/bd_pole_5"
+	},
+	"display": {"thirdperson_righthand":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"thirdperson_lefthand":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"firstperson_righthand":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"firstperson_lefthand":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"ground":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"head":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]}},
+	"elements": [
+		{
+			"from": [0, 7, 7],
+			"to": [16, 9, 9],
+			"faces": {
+				"north": {"uv": [0, 0, 16, 2], "texture": "#0"},
+				"east": {"uv": [0, 8, 2, 10], "texture": "#0"},
+				"south": {"uv": [0, 2, 16, 4], "texture": "#0"},
+				"west": {"uv": [2, 8, 4, 10], "texture": "#0"},
+				"up": {"uv": [16, 6, 0, 4], "texture": "#0"},
+				"down": {"uv": [16, 6, 0, 8], "texture": "#0"}
+			}
+		}
+	]
+}
