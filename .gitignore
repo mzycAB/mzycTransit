@@ -31,6 +31,8 @@ bin/
 # fabric
 
 run/
+.fabric/
+remappedSrc/
 
 # java
 
@@ -38,9 +40,25 @@ hs_err_*.log
 replay_*.log
 *.hprof
 *.jfr
+*.class
+
+# python（tools 下的辅助脚本产生的缓存与预览图）
+
+__pycache__/
+*.pyc
+tools/preview_*.png
+
+# 临时探针脚本与根目录预览图（排查用，不参与构建）
+
+tmp_*.py
+/preview_*.png
 
 # logs
 
 *.log
 logs/
+
+# 构建期依赖的 MTR 本体（README 已说明：不随本模组分发，由使用者自备）
+
+/libs/
 

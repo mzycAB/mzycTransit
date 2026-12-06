@@ -7,7 +7,8 @@
 #Requires -Version 7
 $ErrorActionPreference = 'Stop'
 
-$root      = 'C:\Users\user\Desktop\5\mzycTransit-1.20.4'
+# 项目根按脚本位置推（tools 的上一级），1.20.1 / 1.20.4 两个工程都能直接用
+$root      = Split-Path -Parent $PSScriptRoot
 $assetRoot = Join-Path $root 'src\main\resources\assets\mzyctransit'
 $blockDir  = Join-Path $assetRoot 'models\block'
 $itemDir   = Join-Path $assetRoot 'models\item'

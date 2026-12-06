@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "mzyctransit",
-  "version": "1.22.1204",
+  "version": "1.25.1204",
   "name": "mzycTransit",
   "description": "",
   "authors": [
@@ -11,6 +11,9 @@
   "license": "MIT",
   "icon": "assets/mzyctransit/icon.png",
   "environment": "*",
+  "mixins": [
+    "mzyctransit.mixins.json"
+  ],
   "entrypoints": {
     "main": [
       "com.mzycab.mzyctransit.MzycTransit"
@@ -24,5 +27,8 @@
     "minecraft": "~1.20.4",
     "java": ">=17",
     "fabric-api": "*"
+  },
+  "suggests": {
+    "mtr": "*"
   }
 }

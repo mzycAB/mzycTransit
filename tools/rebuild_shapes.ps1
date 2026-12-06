@@ -14,7 +14,8 @@
 #Requires -Version 7
 $ErrorActionPreference = 'Stop'
 
-$root      = 'C:\Users\user\Desktop\5\mzycTransit-1.20.4'
+# 项目根按脚本位置推（tools 的上一级），1.20.1 / 1.20.4 两个工程都能直接用
+$root      = Split-Path -Parent $PSScriptRoot
 $assetRoot = Join-Path $root 'src\main\resources\assets\mzyctransit'
 $modelDir  = Join-Path $assetRoot 'models\block'
 $javaDir   = Join-Path $root 'src\main\java\com\mzycab\mzyctransit\block'
@@ -84,10 +85,19 @@ $models = @(
 	[ordered]@{ id = 'bd_pole_9';        field = 'BD_POLE_9';       zh = '粗灰色横臂（支架）' }
 	[ordered]@{ id = 'bd_pole_20';       field = 'BD_POLE_20';      zh = '粗灰色圆杆（底座）' }
 	[ordered]@{ id = 'bd_pole_21';       field = 'BD_POLE_21';      zh = '粗灰色圆杆（半砖）' }
+	[ordered]@{ id = 'bd_pole_2_base';   field = 'BD_POLE_2_BASE';  zh = '细灰色杆（底座）' }
+	[ordered]@{ id = 'bd_pole_2_slab';   field = 'BD_POLE_2_SLAB';  zh = '细灰色杆（半砖）' }
 	[ordered]@{ id = 'white_pole_4c';    field = 'WHITE_POLE_4C';   zh = '灰色横杆' }
 	[ordered]@{ id = 'traffic_light_c3'; field = 'TRAFFIC_LIGHT_C3'; zh = '圆框红绿灯-南北（东西/全能同形状）' }
+	[ordered]@{ id = 'traffic_light_c5'; field = 'TRAFFIC_LIGHT_C5'; zh = '黄色红绿灯' }
 	[ordered]@{ id = 'traffic_light_h10'; field = 'TRAFFIC_LIGHT_H10'; zh = '圆框横型红绿灯' }
 	[ordered]@{ id = 'traffic_light_r2'; field = 'TRAFFIC_LIGHT_R2'; zh = '新版无框人行道红绿灯' }
+	[ordered]@{ id = 'manual_button';        field = 'MANUAL_BUTTON';        zh = '手动红绿灯按钮-贴墙（未按下）' }
+	[ordered]@{ id = 'manual_button_pressed'; field = 'MANUAL_BUTTON_PRESSED'; zh = '手动红绿灯按钮-贴墙（按下）' }
+	[ordered]@{ id = 'manual_button_pole_thick'; field = 'MANUAL_BUTTON_POLE_THICK'; zh = '手动红绿灯按钮-粗杆（未按下）' }
+	[ordered]@{ id = 'manual_button_pole_thick_pressed'; field = 'MANUAL_BUTTON_POLE_THICK_PRESSED'; zh = '手动红绿灯按钮-粗杆（按下）' }
+	[ordered]@{ id = 'manual_button_pole_thin'; field = 'MANUAL_BUTTON_POLE_THIN'; zh = '手动红绿灯按钮-细杆（未按下）' }
+	[ordered]@{ id = 'manual_button_pole_thin_pressed'; field = 'MANUAL_BUTTON_POLE_THIN_PRESSED'; zh = '手动红绿灯按钮-细杆（按下）' }
 )
 
 $blocks = New-Object System.Text.StringBuilder

@@ -2,6 +2,7 @@ package com.mzycab.mzyctransit.client;
 
 import com.mzycab.mzyctransit.MzycTransit;
 import com.mzycab.mzyctransit.block.TrafficLightC3Block;
+import com.mzycab.mzyctransit.mtr.CopiedSignalItems;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.particle.v1.ParticleFactoryRegistry;
@@ -24,6 +25,12 @@ public class MzycTransitClient implements ClientModInitializer {
 		// 全能红绿灯的界面打开器：方块类在主源码集里，不能直接引用客户端类，
 		// 这里把实现注入进去，专用服务端上该字段为空、右键不做任何反馈。
 		MzycTransit.UNIVERSAL_SCREEN_OPENER = MzycTransitClient::openUniversalScreen;
+		// 自定义相位板：右键打开路口/相位编辑界面；同步通道在这里登记。
+		MzycTransit.CUSTOM_PHASE_SCREEN_OPENER = MzycTransitClient::openCustomPhaseScreen;
+		// 红绿灯刷子：右键相位 6 的灯打开人行绿灯时长界面
+		MzycTransit.PHASE6_SCREEN_OPENER = MzycTransitClient::openPhase6Screen;
+		CustomPhaseClientData.init();
+		com.mzycab.mzyctransit.client.phase6.Phase6ClientData.init();
 		// 灯头破坏碎屑：客户端工厂直接 new TerrainParticle，绕开原版
 		// TerrainParticle$Provider 里对 noTerrainParticles 标记的拒收检查。
 		// 粒子贴图仍取自方块状态的 particle 贴图，颜色就是红/黄/绿/灰。
@@ -44,6 +51,40 @@ public class MzycTransitClient implements ClientModInitializer {
 		for (Block light : MzycTransit.STRAIGHT_ARROW_LIGHTS) {
 			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
 		}
+		// 黄色红绿灯的相位灯与竖向红绿灯同构，灯腔同样是透明开孔。
+		for (Block light : MzycTransit.YELLOW_PLAN_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
+		for (Block light : MzycTransit.YELLOW_ARROW_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
+		// 横向红绿灯同样有透明灯腔。
+		for (Block light : MzycTransit.H10_PLAN_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
+		for (Block light : MzycTransit.H10_ARROW_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
+		// 电车直行灯：三个家族各 10 道，外壳与其它相位灯相同。
+		for (Block light : MzycTransit.TRAM_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
+		for (Block light : MzycTransit.C5_TRAM_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
+		for (Block light : MzycTransit.H10_TRAM_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
+		// 相位 6（按钮触发）的三个家族：外壳与相位 1..5 同一套模型，同样需要 cutout
+		for (Block light : MzycTransit.PHASE6_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
+		for (Block light : MzycTransit.C5_PHASE6_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
+		for (Block light : MzycTransit.H10_PHASE6_LIGHTS) {
+			BlockRenderLayerMap.INSTANCE.putBlock(light, RenderType.cutout());
+		}
 		// 显示部件索引方块：薄片模型也是 cutout（灯镜与箭头贴图含透明像素）。
 		BlockRenderLayerMap.INSTANCE.putBlock(MzycTransit.TRAFFIC_LIGHT_DISPLAY, RenderType.cutout());
 
@@ -52,6 +93,21 @@ public class MzycTransitClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(MzycTransit.REPLACE_LIGHT_CHANNEL,
 				(client, handler, buf, sender) -> {
 				});
+
+		// 红绿灯阻塞区间：旁听本模组复制的信号连接器/移除器的右键，以及服务端推下来的绑定同步与绘制。
+		// （MTR 原版的连接器/移除器不再被旁听，点红绿灯没有任何反应。）
+		StopBindingClient.init();
+
+		// 复制品的“已选中”模型：MTR 基类点第一个节点时会把该点写进物品自己的 pos 标签，
+		// 模型据此切到 _selected 版本，这里补上同一个谓词（没装 MTR 时物品列表为空，直接跳过）。
+		for (net.minecraft.world.item.Item item : CopiedSignalItems.all()) {
+			net.minecraft.client.renderer.item.ItemProperties.register(item,
+					new net.minecraft.resources.ResourceLocation("mtr", "selected"),
+					(stack, level, entity, seed) -> {
+						var tag = stack.getTag();
+						return tag != null && tag.contains("pos") && tag.getLong("pos") != 0L ? 1.0F : 0.0F;
+					});
+		}
 
 		// 其余方块模型均通过 JSON 渲染，无需客户端逻辑。
 	}
@@ -72,11 +128,55 @@ public class MzycTransitClient implements ClientModInitializer {
 			Direction facing = state.hasProperty(TrafficLightC3Block.FACING)
 					? state.getValue(TrafficLightC3Block.FACING)
 					: Direction.NORTH;
-			Screen screen = new UniversalLightScreen(pos, facing);
+			// 悬停提示按原方块的外型家族取对应方块名：竖向灯提示竖向灯，黄色/横向灯各提示自己的
+			Block origin = state.getBlock();
+			Screen screen = new UniversalLightScreen(pos, facing, origin);
 			minecraft.setScreen(screen);
 			return minecraft.screen == screen;
 		} catch (RuntimeException exception) {
 			MzycTransit.LOGGER.warn("打开全能红绿灯界面失败", exception);
+			return false;
+		}
+	}
+
+	/**
+	 * 打开红绿灯刷子界面（相位 6 的人行绿灯时长）。
+	 *
+	 * @param pos 被右键的相位 6 灯位置
+	 * @return 界面是否成功打开
+	 */
+	public static boolean openPhase6Screen(BlockPos pos) {
+		try {
+			Minecraft minecraft = Minecraft.getInstance();
+			if (minecraft == null || minecraft.player == null || minecraft.level == null) {
+				return false;
+			}
+			Screen screen = new com.mzycab.mzyctransit.client.phase6.Phase6TimeScreen(pos);
+			minecraft.setScreen(screen);
+			return minecraft.screen == screen;
+		} catch (RuntimeException exception) {
+			MzycTransit.LOGGER.warn("打开红绿灯刷子界面失败", exception);
+			return false;
+		}
+	}
+
+	/**
+	 * 打开自定义相位板界面。
+	 *
+	 * @param pos 被右键的相位板位置，地图以它为中心
+	 * @return 界面是否成功打开
+	 */
+	public static boolean openCustomPhaseScreen(BlockPos pos) {
+		try {
+			Minecraft minecraft = Minecraft.getInstance();
+			if (minecraft == null || minecraft.player == null || minecraft.level == null) {
+				return false;
+			}
+			Screen screen = new CustomPhaseDashboardScreen(pos);
+			minecraft.setScreen(screen);
+			return minecraft.screen == screen;
+		} catch (RuntimeException | LinkageError exception) {
+			MzycTransit.LOGGER.warn("打开自定义相位界面失败（需要安装 MTR）", exception);
 			return false;
 		}
 	}

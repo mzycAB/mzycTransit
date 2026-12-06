@@ -54,7 +54,11 @@ public abstract class DirectionalModelBlock extends HorizontalDirectionalBlock {
 		this.shapes = shapesFor(boxes);
 	}
 
-	private static VoxelShape[] shapesFor(double[][] boxes) {
+	/**
+	 * 按 4 个朝向生成碰撞箱，同一份包围盒只算一次（{@link #SHAPES_BY_BOXES} 按数组实例缓存）。
+	 * 供子类为“第二个状态”（例如按钮的按下态）复用同一套旋转与光栅化逻辑。
+	 */
+	static VoxelShape[] shapesFor(double[][] boxes) {
 		VoxelShape[] cached = SHAPES_BY_BOXES.get(boxes);
 		if (cached != null) {
 			return cached;
@@ -75,7 +79,7 @@ public abstract class DirectionalModelBlock extends HorizontalDirectionalBlock {
 	 * 把 north 朝向下的一个长方体按方块模型的 y 轴旋转量转过去，
 	 * 与 blockstate 的 "y": 90 / 180 / 270 保持一致：(x, z) → (16 - z, x)。
 	 */
-	private static double[] rotate(Direction direction, double[] box) {
+	static double[] rotate(Direction direction, double[] box) {
 		double x0 = box[0];
 		double y0 = box[1];
 		double z0 = box[2];

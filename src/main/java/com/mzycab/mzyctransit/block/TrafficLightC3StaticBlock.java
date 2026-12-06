@@ -3,7 +3,6 @@ package com.mzycab.mzyctransit.block;
 import com.mojang.serialization.MapCodec;
 import com.mzycab.mzyctransit.MzycTransit;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -26,7 +25,12 @@ public class TrafficLightC3StaticBlock extends DirectionalModelBlock {
 	public static final MapCodec<TrafficLightC3StaticBlock> CODEC = simpleCodec(TrafficLightC3StaticBlock::new);
 
 	public TrafficLightC3StaticBlock(BlockBehaviour.Properties properties) {
-		super(properties, ModelShapes.TRAFFIC_LIGHT_C3);
+		this(properties, ModelShapes.TRAFFIC_LIGHT_C3);
+	}
+
+	/** 指定包围盒：黄色红绿灯的全能块用 c5 的形状表，交互与竖向红绿灯完全一致。 */
+	protected TrafficLightC3StaticBlock(BlockBehaviour.Properties properties, double[][] boxes) {
+		super(properties, boxes);
 	}
 
 	@Override
