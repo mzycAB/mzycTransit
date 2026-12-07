@@ -247,6 +247,13 @@ public final class StopBindingClient {
 		if (stack.isEmpty()) {
 			return false;
 		}
+		// 本模组自己的连接器/移除器先按注册名认：它们可能是 MTR 的类，也可能是不装 MTR 时
+		// 本模组自己的工具物品 —— 后者既不继承 MTR、Block.byItem 又只是空气，靠类名认不出来，线就画不出来。
+		final String ownId = itemId(stack);
+		if (ownId.startsWith(CopiedSignalItems.CONNECTOR_PREFIX)
+				|| ownId.startsWith(CopiedSignalItems.REMOVER_PREFIX)) {
+			return true;
+		}
 		try {
 			if (inherits(stack.getItem().getClass(), "org.mtr.mod.item.ItemNodeModifierBase")
 					|| inherits(stack.getItem().getClass(), "org.mtr.mod.item.ItemBrush")) {

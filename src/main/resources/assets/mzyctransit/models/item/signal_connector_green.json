@@ -2,7 +2,7 @@
 	"parent": "item/generated",
 	"textures": {
 		"layer0": "item/green_dye",
-		"layer1": "mtr:item/signal_connector"
+		"layer1": "mzyctransit:item/signal_connector"
 	},
 	"overrides": [
 		{

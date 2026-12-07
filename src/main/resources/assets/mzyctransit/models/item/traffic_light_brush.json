@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/handheld",
   "textures": {
-    "layer0": "minecraft:item/brush"
+    "layer0": "mzyctransit:item/traffic_light_brush"
   }
 }
