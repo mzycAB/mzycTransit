@@ -57,6 +57,7 @@ tmp_*.py
 
 *.log
 logs/
+/build_log*.txt
 
 # 构建期依赖的 MTR 本体（README 已说明：不随本模组分发，由使用者自备）
 

@@ -59,10 +59,17 @@ repositories {
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
 
-    // MTR（我的世界铁路）：只用于编译期引用列车模拟、轨道数据与仪表板界面。
-    // 运行期由玩家自己安装 MTR，本模组不打包它；未安装时相关功能自动失效。
+    // MTR（我的世界铁路）：只用于编译期引用列车模拟、轨道数据与物品/方块类。
+    // 运行期由玩家自己安装 MTR，本模组不打包它；未安装时相关功能自动失效
+    // （相位面板界面已改为模组自绘，不再依赖 MTR 的仪表板控件）。
     // Forge 版 MTR 的 jar 是 SRG 名，dev 环境是官方名，所以过一遍 fg.deobf 再编译。
     compileOnly fg.deobf("mtr:mtr-forge:4.0.5")
+
+    // MTR 3.2.2（旧版线，列车类 mtr.data.Train）：同样只是编译期用，给 VehicleStopMixinMtr3 引用。
+    // 两条线的包名分别是 mtr.* / org.mtr.*，并存不冲突；运行期装哪个版本就只有哪份 mixin 能生效。
+    // 这里 group 写成 mtr3 而不是 mtr：两代 MTR 同时挂在编译路径上时，
+    // 若同名（mtr:mtr-forge）Gradle 会要求收敛到同一个版本直接构建失败；flatDir 按 jar 文件名取，group 只是标识。
+    compileOnly fg.deobf("mtr3:mtr-forge:3.2.2-hotfix-2")
 }
 
 tasks.withType(JavaCompile).configureEach {

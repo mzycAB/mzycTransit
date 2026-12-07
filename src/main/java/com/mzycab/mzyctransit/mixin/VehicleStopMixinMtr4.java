@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 不会抛到列车模拟里去。</p>
  */
 @Mixin(targets = "org.mtr.core.data.Vehicle")
-public class VehicleStopMixin {
+public class VehicleStopMixinMtr4 {
 	/** 最多向前看这么远（格），避免超长路径上的无谓扫描。 */
 	private static final double MAX_LOOKAHEAD = 600.0D;
 	/** 端点匹配容差（格）：玩家点出的节点与路径采样点会差 1～2 格。 */

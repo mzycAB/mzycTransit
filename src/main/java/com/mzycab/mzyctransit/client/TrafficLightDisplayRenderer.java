@@ -119,7 +119,9 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 			Display override = CustomPhaseClientData.displayAt(level, entity.getBlockPos(), gameTime);
 			if (override != null) {
 				display = override;
-				greenRemaining = CustomPhaseClientData.greenRemainingAt(level, entity.getBlockPos(), gameTime);
+				// 只有绿灯才需要再问一次剩余 tick（红/黄/关时路口一定返回 -1），省掉一次路口扫描
+				greenRemaining = override.isGreenFamily()
+						? CustomPhaseClientData.greenRemainingAt(level, entity.getBlockPos(), gameTime) : 0;
 			}
 		}
 		// 黄闪的熄灭半周期、以及自定义相位里的“关”：一盏灯都不画，只留灯壳
@@ -175,11 +177,13 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 			int packedOverlay) {
 		Display display = block.phaseAt(level, pos, gameTime);
 		int greenRemaining = display.isGreenFamily() ? block.greenRemainingAt(level, pos, gameTime) : 0;
-		// 相位 5 的人行灯也参与自定义相位：被路口接管时灯面完全听路口的（绿 / 红 / 关）。
+		// 相位 5 的人行灯也参与自定义相位：被路口接管时灯面完全听路口的（绿 / 红 / 黄 / 关）。
+		boolean fromJunction = false;
 		if (block.preset() == TrafficLightPlan.FLASHING_PRESET) {
 			Display override = CustomPhaseClientData.displayAt(level, pos, gameTime);
 			if (override != null) {
 				display = override;
+				fromJunction = true;
 				greenRemaining = override.isGreenFamily()
 						? CustomPhaseClientData.greenRemainingAt(level, pos, gameTime) : 0;
 			}
@@ -187,9 +191,12 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 		// 读秒窗口内人形改用“靠左缩窄”的一版，好让右边的黄色数字有位置；窗口外人形居中
 		final boolean counting = greenRemaining > 0 && greenRemaining <= TrafficLightR2PlanBlock.COUNTDOWN_WINDOW_TICKS;
 		final boolean lampDark = GreenFlash.isDark(greenRemaining - partialTick);
+		// 路口给出黄灯时车流已在收尾，行人必须停：人行灯显示红灯而不是灭掉。
+		// 未被路口接管的相位 5 人行灯仍是原来的“默认不亮”，不受这里影响。
 		final PedestrianDisplay lamp = display.isGreenFamily()
 				? (lampDark ? PedestrianDisplay.OFF : PedestrianDisplay.GREEN)
-				: display.isRedFamily() ? PedestrianDisplay.RED : PedestrianDisplay.OFF;
+				: (display.isRedFamily() || (fromJunction && display.isYellow()))
+						? PedestrianDisplay.RED : PedestrianDisplay.OFF;
 		final Direction facing = state.getValue(TrafficLightOverlayBlock.FACING);
 		final BlockRenderDispatcher renderer = Minecraft.getInstance().getBlockRenderer();
 		if (counting) {

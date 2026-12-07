@@ -191,7 +191,7 @@ public class MzycTransitClient {
 			minecraft.setScreen(screen);
 			return minecraft.screen == screen;
 		} catch (RuntimeException | LinkageError exception) {
-			MzycTransit.LOGGER.warn("打开自定义相位界面失败（需要安装 MTR）", exception);
+			MzycTransit.LOGGER.warn("打开自定义相位界面失败", exception);
 			return false;
 		}
 	}
