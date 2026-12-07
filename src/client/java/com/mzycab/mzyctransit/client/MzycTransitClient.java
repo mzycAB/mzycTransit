@@ -95,12 +95,13 @@ public class MzycTransitClient implements ClientModInitializer {
 		StopBindingClient.init();
 
 		// 复制品的“已选中”模型：MTR 基类点第一个节点时会把该点写进物品自己的 START_POS 组件，
-		// 模型据此切到 _selected 版本，这里补上同一个谓词（没装 MTR 时物品列表为空，直接跳过）。
+		// 模型据此切到 _selected 版本，这里补上同一个谓词。
+		// 组件类型由 CopiedSignalItems 反射取（客户端 / 服务端共用那一份），
+		// 不装 MTR 时它们只是普通工具物品，谓词恒为 0，画图标也不会崩。
 		for (net.minecraft.world.item.Item item : CopiedSignalItems.all()) {
 			net.minecraft.client.renderer.item.ItemProperties.register(item,
 					net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("mtr", "selected"),
-					(stack, level, entity, seed) ->
-							stack.get(org.mtr.registry.DataComponentTypes.START_POS.get()) != null ? 1.0F : 0.0F);
+					(stack, level, entity, seed) -> CopiedSignalItems.hasStartPos(stack) ? 1.0F : 0.0F);
 		}
 
 		// 其余方块模型均通过 JSON 渲染，无需客户端逻辑。

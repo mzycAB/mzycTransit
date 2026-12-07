@@ -147,9 +147,14 @@ public final class Phase6ClientData {
 		String dimension = minecraft.level.dimension().location().toString();
 		Vec3 camera = context.camera().getPosition();
 		VertexConsumer buffer = context.consumers().getBuffer(RenderType.lines());
-		// 这里的模型视图矩阵已经是相机变换本身，位姿给单位矩阵、坐标按“世界坐标 - 相机位置”传
-		PoseStack matrices = new PoseStack();
-		PoseStack.Pose pose = matrices.last();
+		// 这批线是 LevelRenderer 冲刷 MultiBufferSource 时才提交的，那一刻 RenderSystem 的模型视图矩阵
+		// 已被换回栈底的单位矩阵，相机旋转只能由顶点自带的位姿承担（原版方块描边也是这么画的）。
+		// 所以取世界位姿（= 相机旋转），坐标仍按“世界坐标 - 相机位置”传。
+		PoseStack worldPose = context.matrixStack();
+		if (worldPose == null) {
+			return;
+		}
+		PoseStack.Pose pose = worldPose.last();
 		BlockPos playerPos = minecraft.player.blockPosition();
 		float partialTick = context.tickCounter().getGameTimeDeltaPartialTick(false);
 		// 灯色一帧只取一次时间，逐灯再取会白算几十次

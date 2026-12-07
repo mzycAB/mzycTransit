@@ -1,6 +1,5 @@
 package com.mzycab.mzyctransit.traffic;
 
-import com.mzycab.mzyctransit.MzycTransit;
 import com.mzycab.mzyctransit.net.RawPayload;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;

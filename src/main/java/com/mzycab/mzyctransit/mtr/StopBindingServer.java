@@ -286,9 +286,13 @@ public final class StopBindingServer {
 	/**
 	 * MTR 基类记“待选节点”的那一格：4.1 起改成物品自己的 {@code START_POS} 组件，
 	 * 不再是物品 NBT 里的 {@code pos} 标签。
+	 *
+	 * <p>组件类型由 {@link CopiedSignalItems#startPos} 反射取：没装 MTR 时这 32 件是本模组的
+	 * 普通工具物品，这里不能硬链接 {@code org.mtr.registry.DataComponentTypes}，
+	 * 否则点一下就 {@code NoClassDefFoundError}。</p>
 	 */
 	private static BlockPos selectedNode(ItemStack stack) {
-		return stack.get(org.mtr.registry.DataComponentTypes.START_POS.get());
+		return CopiedSignalItems.startPos(stack);
 	}
 
 	private static boolean isModifier(ItemStack stack) {
@@ -430,7 +434,7 @@ public final class StopBindingServer {
 	/** 把物品自己那份 {@code START_POS} 组件摘掉（只清本模组复制品的选点，不动任何 MTR 物品）。 */
 	private static void clearPosTag(ItemStack stack) {
 		if (isModifier(stack)) {
-			stack.remove(org.mtr.registry.DataComponentTypes.START_POS.get());
+			CopiedSignalItems.clearStartPos(stack);
 		}
 	}
 
