@@ -1,0 +1,34 @@
+{
+	"variants": {
+		"facing=north,pressed=false": {
+			"model": "mzyctransit:block/manual_button_pole_thick"
+		},
+		"facing=north,pressed=true": {
+			"model": "mzyctransit:block/manual_button_pole_thick_pressed"
+		},
+		"facing=east,pressed=false": {
+			"model": "mzyctransit:block/manual_button_pole_thick",
+			"y": 90
+		},
+		"facing=east,pressed=true": {
+			"model": "mzyctransit:block/manual_button_pole_thick_pressed",
+			"y": 90
+		},
+		"facing=south,pressed=false": {
+			"model": "mzyctransit:block/manual_button_pole_thick",
+			"y": 180
+		},
+		"facing=south,pressed=true": {
+			"model": "mzyctransit:block/manual_button_pole_thick_pressed",
+			"y": 180
+		},
+		"facing=west,pressed=false": {
+			"model": "mzyctransit:block/manual_button_pole_thick",
+			"y": 270
+		},
+		"facing=west,pressed=true": {
+			"model": "mzyctransit:block/manual_button_pole_thick_pressed",
+			"y": 270
+		}
+	}
+}

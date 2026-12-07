@@ -1,0 +1,112 @@
+mzycTransit — 第三方素材声明 / Third-Party Notices
+===================================================
+
+本模组的杆件与红绿灯方块模型及其贴图，来自素材包「授权模型20261201」，
+原始出处为：
+
+    JINZAI Traffic Lights（津仔的交通灯）
+    源码:    https://github.com/crazyjinzai/JINZAI_traffic_lights
+    发布页:  https://modrinth.com/mod/jinzai-traffic-lights
+    版本:    2.1.50
+    美术素材版权: Crzay津仔
+    代码/配置版权: QiZhang
+    许可:    MIT License, Copyright (c) 2026 crazyjinzai, QiZhang
+
+本次导入的模型（Blockbench 工程 → Minecraft 1.20.4 方块模型）：
+
+    bd_pole_1.bbmodel                 → mzyctransit:bd_pole_1        粗灰色圆杆
+    bd_pole_2.bbmodel                 → mzyctransit:bd_pole_2        细灰色杆
+    bd_pole_3.bbmodel                 → mzyctransit:bd_pole_3        细灰色弯杆
+    bd_pole_5.bbmodel                 → mzyctransit:bd_pole_5        细灰色横杆
+    jinzai_traffic_light_c3.bbmodel   → mzyctransit:traffic_light_c3  圆框红绿灯
+    jinzai_traffic_light_h10.bbmodel  → mzyctransit:traffic_light_h10 圆框横型红绿灯
+    jinzai_traffic_light_r2.bbmodel   → mzyctransit:traffic_light_r2  新版无框人行道红绿灯
+
+转换与修改内容（均由 mzycAB 完成，脚本见 tools/import_bbmodels.ps1）：
+
+    1. 内嵌贴图抽出为 assets/mzyctransit/textures/block/<name>.png，贴图本身未改动；
+    2. UV 由贴图像素坐标换算为 Minecraft 模型的 0..16 坐标，元素旋转原样导入；
+    3. 1.20.4 方块模型的面不支持 UV 旋转（rotation 字段），故去掉 BB 的面旋转；
+       已确认受影响的面（仅 c3）在贴图上均为纯色区块，去掉后视觉无差异；
+    4. 碰撞箱由每个 cube 元素（含 element rotation 的 8 角包围盒）生成，
+       并裁剪到方块格 0..16 内（模型伸到格外的部分只渲染、不参与碰撞）。
+
+
+MIT License
+-----------
+
+Copyright (c) 2026 crazyjinzai, QiZhang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Minecraft Transit Railway (MTR) — 界面版式来源
+===================================================
+
+本模组的「自定义相位板」控制界面（CustomPhaseDashboardScreen）按 Minecraft Transit
+Railway 铁路仪表板的版式逐项复刻（1.21.1 版为原版 Screen 重绘，不引用 MTR 的界面代码），
+包括但不限于：
+  - DashboardScreen 的整体布局（左侧 144 像素面板、顶部页签、底部操作行）
+  - WidgetMap 世界地图（拖拽平移、滚轮缩放、地图瓦片绘制）
+  - DashboardList 列表控件（搜索、翻页、悬浮操作图标）
+  - WidgetColorSelector 颜色选择器
+  - DeleteConfirmationScreen 删除确认框
+  - 列表行与翻页图标：assets/mzyctransit/textures/gui/icon_{find,draw_area,edit,delete,left,right}.png
+    及其 _highlighted 变体，复制自 MTR 4.0.5 的 assets/mtr/textures/gui/sprites/mtr/ 同名 40×40 资源，
+    绘制时缩放到 20×20
+  - 自定义相位板物品的贴图：取自 mtr:item/dashboard 的底板（assets/mtr/textures/item/dashboard.png），
+    复制为 assets/mzyctransit/textures/item/custom_phase_board.png 并去掉 MTR 的车头图标层
+
+信号连接器 / 信号移除器复制品（mzyctransit:signal_connector_<颜色> / signal_remover_<颜色>）：
+  - 物品类直接继承 org.mtr.mod.item.ItemSignalModifier（以及 ItemNodeModifierBase /
+    ItemBlockClickingBase / ItemExtension），只在 MTR 已安装时注册；没有复制或修改 MTR 的代码，
+    没有修改 MTR 原版物品的任何行为
+  - 物品模型复制自 MTR 的 assets/mtr/models/item/signal_connector_*.json 与
+    signal_remover_*.json（仅把 overrides 里的 model 指向本模组同名模型）
+  - 物品贴图不复制，模型直接引用 MTR 自己的 mtr:item/signal_connector、mtr:item/rail_remover、
+    mtr:item/rail_connector_selected、mtr:item/rail_remover_selected
+  - 物品显示名参考 MTR 的中文/英文命名，并在前面加「红绿灯」以便区分
+    （「红绿灯信号连接器（白色）」/「红绿灯信号移除器（黑色）」）
+
+    项目:    Minecraft Transit Railway
+    源码:    https://github.com/jonafanho/Minecraft-Transit-Railway
+    版本:    4.0.5（仅编译期依赖，运行时由玩家自行安装 MTR）
+    许可:    MIT License, Copyright (c) 2022 Jonathan Ho
+
+MIT License
+-----------
+
+Copyright (c) 2022 Jonathan Ho
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

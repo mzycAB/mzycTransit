@@ -1,0 +1,7 @@
+{
+  "parent": "item/generated",
+  "textures": {
+    "layer0": "minecraft:item/green_dye",
+    "layer1": "mzyctransit:item/signal_connector"
+  }
+}

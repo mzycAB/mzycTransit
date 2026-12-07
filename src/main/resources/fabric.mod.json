@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "mzyctransit",
+  "version": "1.27.263.jm",
+  "name": "mzycTransit",
+  "description": "",
+  "authors": [
+    "crazyjinzai",
+    "mzycAB"
+  ],
+  "license": "MIT",
+  "icon": "assets/mzyctransit/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.mzycab.mzyctransit.MzycTransit"
+    ],
+    "client": [
+      "com.mzycab.mzyctransit.client.MzycTransitClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.2",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
