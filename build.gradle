@@ -31,11 +31,16 @@ dependencies {
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-	// MTR（我的世界铁路）：只用于编译期引用其列车模拟、轨道数据与仪表板界面。
-	// 运行期由玩家自己安装 MTR，本模组不打包它；未安装时相关功能自动失效。
+	// MTR（我的世界铁路）：只用于编译期引用其列车模拟、轨道数据与物品/方块类。
+	// 运行期由玩家自己安装 MTR，本模组不打包它；未安装时相关功能自动失效
+	// （相位面板界面已改为模组自绘，不再依赖 MTR 的仪表板控件）。
 	// modCompileOnly 会让 Loom 把这份 intermediary 发布的 jar 重新映射成工程使用的
-	// Mojang 官方名，这样客户端界面类（WidgetMap / DashboardList 等）才能直接引用。
+	// Mojang 官方名，这样 MTR 的类才能直接引用。
 	modCompileOnly files("libs/mtr-4.0.5.jar")
+
+	// MTR 3.2.2（旧版线，列车类 mtr.data.Train）：同样只是编译期用，给 VehicleStopMixinMtr3 引用。
+	// 两条线的包名分别是 mtr.* / org.mtr.*，并存不冲突；运行期装哪个版本就只有哪份 mixin 能生效。
+	modCompileOnly files("libs/mtr-fabric-3.2.2-hotfix-1.jar")
 }
 
 processResources {

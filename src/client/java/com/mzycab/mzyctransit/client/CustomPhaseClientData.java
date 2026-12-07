@@ -22,6 +22,8 @@ public final class CustomPhaseClientData {
 	/** 路口表所属维度。存 ResourceLocation 而不是字符串：渲染每帧都要比对，字符串每次都要新建。 */
 	private static ResourceLocation dimension = null;
 	private static CustomPhaseData data = new CustomPhaseData();
+	/** 每收到一次整份路口表就加一，界面靠它判断手里的副本过期了没有。 */
+	private static int revision;
 
 	private CustomPhaseClientData() {
 	}
@@ -35,8 +37,13 @@ public final class CustomPhaseClientData {
 					client.execute(() -> {
 						dimension = dimId;
 						data = incoming;
+						revision++;
 					});
 				});
+	}
+
+	public static int revision() {
+		return revision;
 	}
 
 	public static List<CustomPhaseJunction> junctions() {

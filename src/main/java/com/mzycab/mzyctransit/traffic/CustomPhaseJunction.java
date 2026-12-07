@@ -9,7 +9,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -163,18 +162,59 @@ public final class CustomPhaseJunction {
 	private int maxZ;
 	private final List<Phase> phases = new ArrayList<>();
 
-	/** 逐 tick 颜色表，按需生成；任何改动都要 {@link #invalidate()}。 */
+	/** 整周期颜色表，按需生成；任何改动都要 {@link #invalidate()}。 */
 	private transient Schedule schedule;
+
+	/** 一段同色区间：{@code [start, start + length)} 落在周期内，段与段首尾相接。 */
+	private static final class Run {
+		private final int start;
+		private final int length;
+		private final byte color;
+
+		private Run(int start, int length, byte color) {
+			this.start = start;
+			this.length = length;
+			this.color = color;
+		}
+	}
+
+	/** 一列灯的整周期颜色，按“同色区段”存：段数只跟相位切换次数有关，与周期长短无关。 */
+	private static final class Lane {
+		private final Run[] runs;
+
+		private Lane(Run[] runs) {
+			this.runs = runs;
+		}
+
+		/** 周期内第 {@code t} tick 落在哪一段；段数通常只有十几个，二分即可。 */
+		private Run runAt(int t) {
+			if (this.runs[0].start > t) {
+				// t 落在“跨周期边界”的最后一段里
+				return this.runs[this.runs.length - 1];
+			}
+			Run found = this.runs[0];
+			int low = 1;
+			int high = this.runs.length - 1;
+			while (low <= high) {
+				int mid = (low + high) >>> 1;
+				if (this.runs[mid].start <= t) {
+					found = this.runs[mid];
+					low = mid + 1;
+				} else {
+					high = mid - 1;
+				}
+			}
+			return found;
+		}
+	}
 
 	private static final class Schedule {
 		private final int period;
-		private final Map<Long, byte[]> color;
-		private final Map<Long, int[]> span;
+		private final Map<Long, Lane> lanes;
 
-		private Schedule(int period, Map<Long, byte[]> color, Map<Long, int[]> span) {
+		private Schedule(int period, Map<Long, Lane> lanes) {
 			this.period = period;
-			this.color = color;
-			this.span = span;
+			this.lanes = lanes;
 		}
 	}
 
@@ -286,23 +326,23 @@ public final class CustomPhaseJunction {
 		if (plan == null) {
 			return null;
 		}
-		byte[] colors = plan.color.get(columnKey);
-		if (colors == null) {
+		Lane lane = plan.lanes.get(columnKey);
+		if (lane == null) {
 			// 路口里没有任何相位设置过这一列：不接管，灯保持自身黄闪
 			return null;
 		}
 		int t = (int) Math.floorMod(gameTime, (long) plan.period);
-		if (colors[t] == COLOR_UNSET) {
+		Run run = lane.runAt(t);
+		if (run.color == COLOR_UNSET) {
 			// 本相位这一列是“闪”：不接管，灯保持自身黄闪
 			return null;
 		}
-		if (colors[t] == COLOR_OFF) {
+		if (run.color == COLOR_OFF) {
 			// 本相位这一列是“关”：灯壳全灭，不亮任何灯
 			return Display.OFF;
 		}
-		int remaining = plan.span.get(columnKey)[t];
-		int digit = (remaining + DIGIT_STEP - 1) / DIGIT_STEP;
-		switch (colors[t]) {
+		int digit = (remainingOf(plan, lane, run, t) + DIGIT_STEP - 1) / DIGIT_STEP;
+		switch (run.color) {
 			case COLOR_GREEN:
 				return digit <= GREEN_DIGITS ? Display.greenWith(digit) : Display.GREEN;
 			case COLOR_YELLOW:
@@ -322,12 +362,13 @@ public final class CustomPhaseJunction {
 		if (plan == null) {
 			return -1;
 		}
-		byte[] colors = plan.color.get(columnKey);
-		if (colors == null) {
+		Lane lane = plan.lanes.get(columnKey);
+		if (lane == null) {
 			return -1;
 		}
 		int t = (int) Math.floorMod(gameTime, (long) plan.period);
-		return colors[t] == COLOR_GREEN ? plan.span.get(columnKey)[t] : -1;
+		Run run = lane.runAt(t);
+		return run.color == COLOR_GREEN ? remainingOf(plan, lane, run, t) : -1;
 	}
 
 	private Schedule schedule() {
@@ -378,78 +419,76 @@ public final class CustomPhaseJunction {
 			return null;
 		}
 
-		Map<Long, byte[]> colors = new HashMap<>();
-		Map<Long, int[]> spans = new HashMap<>();
+		// 每列只记“同色区段”，不再铺逐 tick 数组：内存与构建时间都只跟相位切换次数成正比，
+		// 与相位时长、列数无关。旧实现是每列 byte[period] + int[period]，长周期下能吃掉几十 MB。
+		Map<Long, Lane> lanes = new HashMap<>();
+		List<Run> runs = new ArrayList<>(count * 2 + 2);
 		for (long key : columns) {
-			byte[] line = new byte[period];
+			runs.clear();
 			int cursor = 0;
-			boolean hasGreen = false;
 			for (int i = 0; i < count; i++) {
 				boolean green = this.phases.get(i).isGreen(key);
 				byte base = green ? COLOR_GREEN
 						: this.phases.get(i).stateOf(key) == LIGHT_RED ? COLOR_RED
 						: this.phases.get(i).stateOf(key) == LIGHT_OFF ? COLOR_OFF : COLOR_UNSET;
-				for (int t = 0; t < durations[i]; t++) {
-					line[cursor++] = base;
-				}
+				cursor = appendRun(runs, cursor, base, durations[i]);
 				if (gap[i]) {
 					boolean nextGreen = this.phases.get((i + 1) % count).isGreen(key);
 					if (green && !nextGreen) {
-						for (int t = 0; t < GAP_YELLOW_TICKS; t++) {
-							line[cursor++] = COLOR_YELLOW;
-						}
-						for (int t = 0; t < GAP_RED_TICKS; t++) {
-							line[cursor++] = COLOR_RED;
-						}
+						cursor = appendRun(runs, cursor, COLOR_YELLOW, GAP_YELLOW_TICKS);
+						cursor = appendRun(runs, cursor, COLOR_RED, GAP_RED_TICKS);
 					} else {
-						for (int t = 0; t < GAP_TICKS; t++) {
-							line[cursor++] = base;
-						}
+						cursor = appendRun(runs, cursor, base, GAP_TICKS);
 					}
 				}
-				if (green) {
-					hasGreen = true;
-				}
 			}
-			colors.put(key, line);
-			spans.put(key, spansOf(line, period, hasGreen));
+			lanes.put(key, new Lane(canonicalRuns(runs, period)));
 		}
-		return new Schedule(period, colors, spans);
+		return new Schedule(period, lanes);
 	}
 
-	/** 每一 tick 距离“当前颜色结束”还有多少 tick（红结束=变绿，所以也等于红灯倒数）。 */
-	private static int[] spansOf(byte[] line, int period, boolean hasGreen) {
-		int[] span = new int[period];
-		boolean changes = false;
-		for (int i = 0; i < period; i++) {
-			if (line[i] != line[(i + 1) % period]) {
-				changes = true;
-				break;
+	/** 追加一段；和上一段同色就并进去，保证“同色只有一个段”。 */
+	private static int appendRun(List<Run> runs, int cursor, byte color, int length) {
+		if (length <= 0) {
+			return cursor;
+		}
+		if (!runs.isEmpty()) {
+			Run last = runs.get(runs.size() - 1);
+			if (last.color == color) {
+				runs.set(runs.size() - 1, new Run(last.start, last.length + length, color));
+				return cursor + length;
 			}
 		}
-		if (!changes) {
-			// 整周期一个颜色（全绿或全红）：没有“接下来的变化”，倒数永远不显示
-			Arrays.fill(span, period + 400);
-			return span;
+		runs.add(new Run(cursor, length, color));
+		return cursor + length;
+	}
+
+	/**
+	 * 环形首尾同色时并成一段：把周期起点那一段并进最后一段，最后一段因此跨过周期边界。
+	 * 查询时 {@link Lane#runAt(int)} 负责把落在边界另一侧的时刻指回这一段。
+	 */
+	private static Run[] canonicalRuns(List<Run> runs, int period) {
+		if (runs.size() > 1 && runs.get(0).color == runs.get(runs.size() - 1).color) {
+			Run first = runs.remove(0);
+			Run last = runs.get(runs.size() - 1);
+			runs.set(runs.size() - 1, new Run(last.start, last.length + first.length, last.color));
 		}
-		int head = 0;
-		while (line[head] == line[(head + period - 1) % period]) {
-			head++;
+		return runs.toArray(new Run[0]);
+	}
+
+	/**
+	 * 当前这一段还剩多少 tick（含当前 tick）：红段就是红灯倒数，绿段就是绿灯剩余。
+	 *
+	 * <p>整周期同色时没有“下一次变化”，按 {@code period + 400} 返回，和旧实现一致，
+	 * 这样数字永远超过 10/15 的上限，不会显示读秒。</p>
+	 */
+	private static int remainingOf(Schedule plan, Lane lane, Run run, int t) {
+		if (lane.runs.length == 1) {
+			return plan.period + 400;
 		}
-		int t = head;
-		int done = 0;
-		while (done < period) {
-			int run = 1;
-			while (run < period && line[(t + run) % period] == line[t]) {
-				run++;
-			}
-			for (int k = 0; k < run; k++) {
-				span[(t + k) % period] = run - k;
-			}
-			t = (t + run) % period;
-			done += run;
-		}
-		return span;
+		int end = run.start + run.length;
+		// 最后一段跨周期边界时，边界另一侧的时刻要按“绕回来”的距离算
+		return end > plan.period && t < run.start ? end - plan.period - t : end - t;
 	}
 
 	public CustomPhaseJunction copy() {
