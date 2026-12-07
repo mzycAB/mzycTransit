@@ -1,0 +1,35 @@
+modLoader = "javafml"
+loaderVersion = "[40,)"
+license = "MIT"
+issueTrackerURL = "https://github.com/mzycAB/mzycTransit/issues"
+
+[[mods]]
+modId = "mzyctransit"
+version = "1.27.11182"
+displayName = "mzycTransit"
+authors = "crazyjinzai, mzycAB"
+description = '''红绿灯 / 信号灯 / 杆件模组（Forge 1.18.2 版）。'''
+logoFile = "assets/mzyctransit/icon.png"
+
+[[dependencies.mzyctransit]]
+modId = "forge"
+mandatory = true
+versionRange = "[40,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.mzyctransit]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.18.2,1.18.3)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.mzyctransit]]
+modId = "mtr"
+mandatory = false
+# 不能用 [3.2.0,)：MTR 的 1.18.2 版号是 "1.18.2-3.2.2-hotfix-1"，按 Maven 版本比较首位是 1.18.2，
+# 比 3.2.0 小，会直接判成“版本不满足”而拦下启动。这里不设下限，只要求装了就排在本模组之前加载。
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"

@@ -1,0 +1,16 @@
+{
+	"parent": "item/generated",
+	"textures": {
+		"layer0": "item/purple_dye",
+		"layer1": "mzyctransit:item/signal_connector",
+		"layer2": "mzyctransit:item/rail_remover"
+	},
+	"overrides": [
+		{
+			"predicate": {
+				"mtr:selected": 1
+			},
+			"model": "mzyctransit:item/signal_remover_purple_selected"
+		}
+	]
+}
