@@ -1082,7 +1082,7 @@ public class MzycTransit {
 		register("traffic_light_h10", TRAFFIC_LIGHT_H10);
 		register("traffic_light_r2", TRAFFIC_LIGHT_R2);
 		registerItem("custom_phase_board", CUSTOM_PHASE_BOARD);
-		// MTR 信号连接器/移除器的复制品（16 色 × 2）：区间与节点仍归 MTR，只有这一套物品负责
+		// 红绿灯区间创建器 / 删除器（白色一套）：区间与节点仍归 MTR，只有这一套物品负责
 		// 「节点 ↔ 红绿灯」的绑定，MTR 原版物品不再被本模组改动。
 		com.mzycab.mzyctransit.mtr.CopiedSignalItems.register();
 		for (int i = 0; i < PLAN_LIGHTS.length; i++) {
@@ -1236,7 +1236,7 @@ public class MzycTransit {
 					entries.accept(MANUAL_BUTTON_POLE_THICK.asItem());
 					entries.accept(MANUAL_BUTTON_POLE_THIN.asItem());
 					// 信号连接器/移除器复制品：杆子之后、相位红绿灯之前。
-					// 16 色连接器在前、16 色移除器在后（没装 MTR 时列表为空）
+					// 白色连接器在前、白色移除器在后（没装 MTR 时列表为空）
 					for (Item connector : com.mzycab.mzyctransit.mtr.CopiedSignalItems.connectors()) {
 				entries.accept(connector);
 					}
