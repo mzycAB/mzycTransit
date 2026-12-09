@@ -1,8 +1,0 @@
-{
-  "parent": "item/generated",
-  "textures": {
-    "layer0": "minecraft:item/magenta_dye",
-    "layer1": "mzyctransit:item/signal_connector",
-    "layer2": "mzyctransit:item/rail_remover"
-  }
-}

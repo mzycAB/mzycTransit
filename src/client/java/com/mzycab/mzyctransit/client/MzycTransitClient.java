@@ -20,6 +20,8 @@ public class MzycTransitClient implements ClientModInitializer {
       MzycTransit.UNIVERSAL_SCREEN_OPENER = MzycTransitClient::openUniversalScreen;
       MzycTransit.CUSTOM_PHASE_SCREEN_OPENER = MzycTransitClient::openCustomPhaseScreen;
       MzycTransit.PHASE6_SCREEN_OPENER = MzycTransitClient::openPhase6Screen;
+      // 石斧右键运作中的红绿灯 / 右转控制牌：打开封灯界面（纯客户端）
+      MzycTransit.BAN_LIGHT_SCREEN_OPENER = MzycTransitClient::openBanScreen;
       CustomPhaseClientData.init();
       Phase6ClientData.init();
       ParticleProviderRegistry.getInstance()
@@ -27,6 +29,8 @@ public class MzycTransitClient implements ClientModInitializer {
             MzycTransit.BLOCK_BREAK, (options, level, x, y, z, vx, vy, vz, random) -> new TerrainParticle(level, x, y, z, vx, vy, vz, options.getState())
          );
       BlockEntityRendererRegistry.register(MzycTransit.TRAFFIC_LIGHT_DISPLAY_BE, TrafficLightDisplayRenderer::new);
+      // 右转控制牌的文字自发光层：同一套全亮管线，按朝向取文字薄片画在牌面上
+      BlockEntityRendererRegistry.register(MzycTransit.RIGHT_TURN_CONTROL_SIGN_BE, RightTurnControlSignRenderer::new);
    }
 
    public static boolean openUniversalScreen(BlockPos pos) {
@@ -44,6 +48,28 @@ public class MzycTransitClient implements ClientModInitializer {
          }
       } catch (RuntimeException var6) {
          MzycTransit.LOGGER.warn("打开全能红绿灯界面失败", var6);
+         return false;
+      }
+   }
+
+   /**
+    * 打开封灯界面（石斧右键运作中的红绿灯 / 右转控制牌）。
+    *
+    * @param pos 被右键的方块位置
+    * @return 界面是否成功打开
+    */
+   public static boolean openBanScreen(BlockPos pos) {
+      try {
+         Minecraft minecraft = Minecraft.getInstance();
+         if (minecraft != null && minecraft.player != null && minecraft.level != null) {
+            Screen screen = new BanLightScreen(pos);
+            minecraft.setScreenAndShow(screen);
+            return minecraft.gui.screen() == screen;
+         } else {
+            return false;
+         }
+      } catch (RuntimeException exception) {
+         MzycTransit.LOGGER.warn("打开封灯界面失败", exception);
          return false;
       }
    }

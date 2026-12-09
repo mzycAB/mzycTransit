@@ -101,7 +101,8 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
                BlockPos pos = entity.getBlockPos();
                long gameTime = level.getGameTime();
                if (lightBlock instanceof TrafficLightR2PlanBlock pedestrian) {
-                  extractPedestrian(pedestrian, blockState, level, pos, gameTime, partialTick, state);
+                  extractPedestrian(pedestrian, blockState, level, pos, gameTime, partialTick, state,
+                        entity.bannedMask());
                } else {
                   OverlayKind kind = lightBlock.overlayKind();
                   if (kind != OverlayKind.NONE) {
@@ -118,23 +119,34 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
                      if (display != Display.FLASH_DARK && display != Display.OFF) {
                         Direction facing = (Direction)blockState.getValue(TrafficLightOverlayBlock.FACING);
                         boolean lampDark = GreenFlash.isDark((double)((float)greenRemaining - partialTick));
+                        // 封灯掩码：五个灯面（红 / 黄 / 绿 / 红数字 / 绿数字）各占一位，被封的灯面一律不画。
+                        // 掩码存在方块实体里（不进方块状态），同步与存档都由方块实体负责。
+                        int banned = entity.bannedMask();
+                        Display lens = baseColor(display);
+                        boolean lampHidden = lampDark || TrafficLightC3Block.lampBanned(display, banned);
+                        boolean digitsShown = lens != display && kind != OverlayKind.TRAM
+                              && !TrafficLightC3Block.digitsBanned(display, banned);
                         if (blockState.getBlock() instanceof TrafficLightH10PlanBlock) {
-                           Display lens = baseColor(display);
-                           if (!lampDark) {
+                           // 横向红绿灯分两层画：灯镜挪到当前颜色那一格，倒计时数码管留在中灯。
+                           // 灯镜与数字分别判断，封一个不影响另一个。
+                           if (!lampHidden) {
                               applyHorizontalLampOffset(state, facing, lens);
                               addModel(state.primary, overlayState(kind, lens, facing));
                            }
 
-                           if (lens != display && kind != OverlayKind.TRAM) {
+                           if (digitsShown) {
                               state.hasSecondary = true;
                               addModel(state.secondary, overlayState(OverlayKind.DIGIT, display, facing));
                            }
-                        } else if (lampDark) {
-                           if (kind != OverlayKind.TRAM) {
+                        } else if (lampHidden) {
+                           // 灯镜 / 箭头被封，或正处在绿灯闪烁的熄灭半段：只画读秒数字那一层。
+                           // 数字也被封（或本来就没数字）就什么都不画。
+                           if (digitsShown) {
                               addModel(state.primary, overlayState(OverlayKind.DIGIT, display, facing));
                            }
                         } else {
-                           addModel(state.primary, overlayState(kind, display, facing));
+                           // 灯镜要亮：数字被封（或本来就没有数字）时只画纯色灯镜，否则画带数字的整层。
+                           addModel(state.primary, overlayState(kind, digitsShown ? display : lens, facing));
                         }
                      }
                   }
@@ -179,7 +191,8 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
       BlockPos pos,
       long gameTime,
       float partialTick,
-      TrafficLightDisplayRenderer.State state
+      TrafficLightDisplayRenderer.State state,
+      int banned
    ) {
       Display display = block.phaseAt(level, pos, gameTime);
       int greenRemaining = display.isGreenFamily() ? block.greenRemainingAt(level, pos, gameTime) : 0;
@@ -198,11 +211,29 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
       PedestrianDisplay lamp = display.isGreenFamily()
          ? (lampDark ? PedestrianDisplay.OFF : PedestrianDisplay.GREEN)
          : (display.isRedFamily() || (fromJunction && display.isYellow()) ? PedestrianDisplay.RED : PedestrianDisplay.OFF);
+      // 人被红 / 绿灯位管；黄色 88 是人行绿灯的读秒，归绿数字位。两者各封各的：
+      // 封人形不影响读秒，封读秒也不影响人形。
+      if ((lamp == PedestrianDisplay.GREEN && (banned & TrafficLightC3Block.BAN_GREEN) != 0)
+            || (lamp == PedestrianDisplay.RED && (banned & TrafficLightC3Block.BAN_RED) != 0)) {
+         lamp = PedestrianDisplay.OFF;
+      }
+      final boolean digitBanned = (banned & TrafficLightC3Block.BAN_GREEN_DIGIT) != 0;
       Direction facing = (Direction)blockState.getValue(TrafficLightOverlayBlock.FACING);
       if (counting) {
          int digit = (greenRemaining + 20 - 1) / 20;
-         addModel(state.primary, r2State(lampDark ? PedestrianDisplay.digitOf(digit) : PedestrianDisplay.countOf(digit), facing));
+         // 读秒：人形和数字是同一个模型的两个部件，一定在同一格、数字一定在人形右边。
+         // 四种组合分开画：人+数字 / 只有人 / 只有数字 / 都没有。
+         if (lamp == PedestrianDisplay.OFF) {
+            if (!digitBanned) {
+               addModel(state.primary, r2State(PedestrianDisplay.digitOf(digit), facing));
+            }
+            return;
+         }
+         addModel(state.primary, r2State(digitBanned ? PedestrianDisplay.GREEN : PedestrianDisplay.countOf(digit), facing));
       } else {
+         if (lamp == PedestrianDisplay.OFF) {
+            return;
+         }
          addModel(state.primary, r2State(lamp, facing));
       }
    }

@@ -1,7 +1,0 @@
-{
-  "parent": "item/generated",
-  "textures": {
-    "layer0": "minecraft:item/brown_dye",
-    "layer1": "mzyctransit:item/signal_connector"
-  }
-}

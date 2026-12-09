@@ -1,5 +1,6 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mzycab.mzyctransit.MzycTransit;
 import com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvent;
@@ -29,6 +30,16 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
    public static final int RED_TICKS = 620;
    public static final int CYCLE_TICKS = 1200;
    public static final int COUNTDOWN_STEP_TICKS = 20;
+   /**
+    * 封灯掩码的五个位：红 / 黄 / 绿 三个灯镜，红 / 绿 两组倒计时数字。
+    * 掩码存在显示承载实体的 {@code bannedMask} 里（不进方块状态），渲染器按位决定画不画。
+    */
+   public static final int BAN_RED = 1;
+   public static final int BAN_YELLOW = 1 << 1;
+   public static final int BAN_GREEN = 1 << 2;
+   public static final int BAN_RED_DIGIT = 1 << 3;
+   public static final int BAN_GREEN_DIGIT = 1 << 4;
+   public static final int BAN_ALL = BAN_RED | BAN_YELLOW | BAN_GREEN | BAN_RED_DIGIT | BAN_GREEN_DIGIT;
    protected static final int GREEN_NUMBERS = 10;
    protected static final int RED_NUMBERS = 15;
 
@@ -90,15 +101,43 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
       ItemStack stack = player.getItemInHand(hand);
       if (!stack.is(Items.STONE_AXE)) {
          return InteractionResult.PASS;
-      } else {
-         if (!level.isClientSide()) {
-            boolean turningOn = state.getValue(DISPLAY) == Display.OFF;
-            Display target = turningOn ? this.litPhaseOf(level.getGameTime()) : Display.OFF;
-            level.setBlock(pos, (BlockState)state.setValue(DISPLAY, target), 2);
-            level.playSound(null, pos, (SoundEvent)SoundEvents.AXE_STRIP.value(), SoundSource.BLOCKS, 1.0F, 1.0F);
+      }
+      if (state.getValue(DISPLAY) != Display.OFF) {
+         // 运作中的灯：石斧右键打开屏蔽界面（纯客户端，不改动世界）
+         if (level.isClientSide() && MzycTransit.BAN_LIGHT_SCREEN_OPENER != null) {
+            MzycTransit.BAN_LIGHT_SCREEN_OPENER.apply(pos);
          }
-
          return level.isClientSide() ? InteractionResult.SUCCESS : InteractionResult.CONSUME;
       }
+      if (!level.isClientSide()) {
+         level.setBlock(pos, (BlockState)state.setValue(DISPLAY, this.litPhaseOf(level.getGameTime())), 2);
+         level.playSound(null, pos, (SoundEvent)SoundEvents.AXE_STRIP.value(), SoundSource.BLOCKS, 1.0F, 1.0F);
+      }
+      return level.isClientSide() ? InteractionResult.SUCCESS : InteractionResult.CONSUME;
+   }
+
+   /**
+    * 当前显示形态的“灯”是否被封：红族查红灯位、绿族查绿灯位、纯黄查黄灯位。
+    * 黄闪的熄灭半周期本来就不画灯，交给调用方先挡掉。
+    */
+   public static boolean lampBanned(Display display, int mask) {
+      if (display.isRedFamily()) {
+         return (mask & BAN_RED) != 0;
+      }
+      if (display.isGreenFamily()) {
+         return (mask & BAN_GREEN) != 0;
+      }
+      return display.isYellow() && (mask & BAN_YELLOW) != 0;
+   }
+
+   /** 当前显示形态的倒计时数字是否被封：红族查红数字位、绿族查绿数字位。 */
+   public static boolean digitsBanned(Display display, int mask) {
+      if (display.isRedFamily()) {
+         return (mask & BAN_RED_DIGIT) != 0;
+      }
+      if (display.isGreenFamily()) {
+         return (mask & BAN_GREEN_DIGIT) != 0;
+      }
+      return false;
    }
 }
