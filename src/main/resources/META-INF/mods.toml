@@ -5,7 +5,7 @@ issueTrackerURL = "https://github.com/mzycAB/mzycTransit/issues"
 
 [[mods]]
 modId = "mzyctransit"
-version = "1.27.11182"
+version = "1.29.11182"
 displayName = "mzycTransit"
 authors = "crazyjinzai, mzycAB"
 description = '''红绿灯 / 信号灯 / 杆件模组（Forge 1.18.2 版）。'''

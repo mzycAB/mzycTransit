@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "glow": "mzyctransit:block/right_turn_control_wide_text",
+    "particle": "mzyctransit:block/right_turn_control_wide_text"
+  },
+  "elements": [
+    {
+      "from": [
+        -5.0,
+        14.1,
+        13.99
+      ],
+      "to": [
+        21.0,
+        19.5,
+        13.99
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.5714,
+            0.0,
+            15.4286,
+            13.5
+          ],
+          "texture": "#glow"
+        }
+      }
+    }
+  ]
+}

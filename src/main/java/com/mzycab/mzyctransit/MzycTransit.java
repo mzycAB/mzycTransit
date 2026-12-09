@@ -16,6 +16,9 @@ import com.mzycab.mzyctransit.item.TrafficLightBrushItem;
 import com.mzycab.mzyctransit.block.Display;
 import com.mzycab.mzyctransit.block.ManualButtonBlock;
 import com.mzycab.mzyctransit.block.ModelShapes;
+import com.mzycab.mzyctransit.block.RightTurnControlSignBlock;
+import com.mzycab.mzyctransit.block.RightTurnControlWideSignBlock;
+import com.mzycab.mzyctransit.block.SignGlowBlock;
 import com.mzycab.mzyctransit.block.TrafficLightC3Block;
 import com.mzycab.mzyctransit.block.TrafficLightC3StaticBlock;
 import com.mzycab.mzyctransit.block.TrafficLightC5Block;
@@ -34,6 +37,7 @@ import com.mzycab.mzyctransit.block.TrafficLightR2Phase6Block;
 import com.mzycab.mzyctransit.block.TrafficLightR2PlanBlock;
 import com.mzycab.mzyctransit.block.TrafficLightR2StaticBlock;
 import com.mzycab.mzyctransit.block.TrafficLightStaticBlock;
+import com.mzycab.mzyctransit.block.entity.RightTurnControlSignBlockEntity;
 import com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity;
 import com.mojang.serialization.Codec;
 import com.mzycab.mzyctransit.net.MzycNetwork;
@@ -52,6 +56,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -125,11 +130,17 @@ public class MzycTransit {
 	}
 
 	/**
-	 * 动态红绿灯专用属性：开机点亮形态（红/黄/绿）提供 15 级亮度，关机为 0。
-	 * 灯镜发光贴图配合 cutout 渲染层，在客户端初始化时设置。
+	 * 动态红绿灯专用属性：<b>不再给方块 15 级光照</b>。
+	 * <p>
+	 * 灯镜 / 箭头 / 数码管 / 人形已改为 PIDS 同款「屏幕背光」管线
+	 * （{@code RenderType.beaconBeam}，见 {@code TrafficLightDisplayRenderer}），
+	 * 亮度完全由贴图原色给出，不再依赖方块光照；壳子本身也不照亮世界。
+	 * 顺带省掉每次红绿切换时 15 级光源触发的区块重算。
+	 * <p>
+	 * 方法名保持不变：动态灯 / 常亮灯 / 相位 6 / 人行灯的注册都走这一处。
 	 */
 	private static BlockBehaviour.Properties litLightDecor() {
-		return lightDecor().lightLevel(state -> state.getValue(TrafficLightC3Block.DISPLAY).isLit() ? 15 : 0);
+		return lightDecor();
 	}
 
 	/**
@@ -931,6 +942,38 @@ public class MzycTransit {
 			BlockEntityType.Builder.of(TrafficLightDisplayBlockEntity::new, allPlanLights()).build(null);
 
 	/**
+	 * 上海式「右转控制」牌：单独一件物品。放在竖直红绿灯右侧那一格，牌面贴着灯头左外缘拼成一体，
+	 * 模型坐标已 +16，所以画面和“并进灯头模型”时完全一致。
+	 */
+	public static final Block RIGHT_TURN_CONTROL_SIGN = new RightTurnControlSignBlock(lightDecor());
+
+	/**
+	 * 右转控制牌文字层的索引方块：不放置、不进创造栏，只让白字薄片模型在资源加载阶段被烘焙出来，
+	 * 供 {@code RightTurnControlSignRenderer} 按朝向取用（与红绿灯灯面同一套自发光管线）。
+	 */
+	public static final Block RIGHT_TURN_CONTROL_GLOW = new SignGlowBlock(BlockBehaviour.Properties.of(Material.METAL, MaterialColor.METAL)
+			.strength(1.5F, 6.0F)
+			.noOcclusion()
+			.sound(SoundType.METAL));
+
+	/**
+	 * 横向「右转控制」牌：挂在横向红绿灯（h10）下方那一格，牌面宽 28（与灯头同宽）、高 6.4、
+	 * 顶端贴住灯头底边，模型坐标已 y +16，所以画面和“并进灯头模型”时完全一致。
+	 */
+	public static final Block RIGHT_TURN_CONTROL_WIDE = new RightTurnControlWideSignBlock(lightDecor());
+
+	/** 横向牌的文字层索引方块，做法与竖牌完全相同。 */
+	public static final Block RIGHT_TURN_CONTROL_GLOW_WIDE = new SignGlowBlock(BlockBehaviour.Properties.of(Material.METAL, MaterialColor.METAL)
+			.strength(1.5F, 6.0F)
+			.noOcclusion()
+			.sound(SoundType.METAL));
+
+	/** 竖牌与横牌共用一个承载实体类型（无数据、无刻更新，只挂渲染器）。 */
+	public static final BlockEntityType<RightTurnControlSignBlockEntity> RIGHT_TURN_CONTROL_SIGN_BE =
+			BlockEntityType.Builder.of(RightTurnControlSignBlockEntity::new,
+					RIGHT_TURN_CONTROL_SIGN, RIGHT_TURN_CONTROL_WIDE).build(null);
+
+	/**
 	 * 早期的标签图标标志物：标签图标已改用竖直红绿灯，这里只保留物品注册，
 	 * 避免已经存在的注册名消失；它不进入任何标签，正常玩法里拿不到。
 	 */
@@ -952,6 +995,17 @@ public class MzycTransit {
 	 * 红绿灯刷子界面的打开器（相位 6 的人行绿灯时长），同样由客户端初始化注入；专用服务端上为 null。
 	 */
 	public static java.util.function.Function<BlockPos, Boolean> PHASE6_SCREEN_OPENER;
+
+	/**
+	 * 屏蔽红绿灯界面的打开器（石斧右键运作中的红绿灯），由客户端初始化注入；专用服务端上为 null。
+	 */
+	public static java.util.function.Function<BlockPos, Boolean> BAN_LIGHT_SCREEN_OPENER;
+
+	/**
+	 * 屏蔽通道：客户端发 (位置, 屏蔽掩码)，服务端校验目标确实是运作中的红绿灯、玩家在附近，
+	 * 再把掩码写进方块实体。掩码是绝对值，不是切换位，重复发包也不会翻来覆去。
+	 */
+	public static final ResourceLocation BAN_LIGHT_CHANNEL = id("ban_light");
 
 	/**
 	 * 全能红绿灯界面点选后“把方块换掉”的通道：客户端发 (位置, 相位, 功能, 方向, 朝向)，
@@ -1067,6 +1121,11 @@ public class MzycTransit {
 		// 显示部件索引方块与全部动态灯的显示承载实体（无物品、不进创造栏）
 		registerBlock("traffic_light_display", TRAFFIC_LIGHT_DISPLAY);
 		registerBlock("traffic_light_r2_display", TRAFFIC_LIGHT_R2_DISPLAY);
+		registerBlock("right_turn_control_glow", RIGHT_TURN_CONTROL_GLOW);
+		registerBlock("right_turn_control_wide_glow", RIGHT_TURN_CONTROL_GLOW_WIDE);
+		register("right_turn_control_sign", RIGHT_TURN_CONTROL_SIGN);
+		register("right_turn_control_wide_sign", RIGHT_TURN_CONTROL_WIDE);
+		BLOCK_ENTITIES.register("right_turn_control_sign", () -> RIGHT_TURN_CONTROL_SIGN_BE);
 		BLOCK_ENTITIES.register("traffic_light_display", () -> TRAFFIC_LIGHT_DISPLAY_BE);
 		PARTICLES.register("block_break", () -> BLOCK_BREAK);
 
@@ -1074,6 +1133,7 @@ public class MzycTransit {
 		// 区块加载时补建，随后随区块数据正常同步到客户端（只筛真正含红绿灯的分段，可重复执行）。
 		net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(MzycTransit::onChunkLoad);
 		MzycNetwork.registerServer(REPLACE_LIGHT_CHANNEL, MzycTransit::onReplaceLight);
+		MzycNetwork.registerServer(BAN_LIGHT_CHANNEL, MzycTransit::onBanLight);
 		registerItem("logo", LOGO);
 
 		// 创造栏：覆写 makeIcon / fillItemList 决定图标与排列顺序
@@ -1104,6 +1164,8 @@ public class MzycTransit {
 					items.add(new ItemStack(TRAFFIC_LIGHT_C5));
 					items.add(new ItemStack(TRAFFIC_LIGHT_H10));
 					items.add(new ItemStack(TRAFFIC_LIGHT_R2));
+					items.add(new ItemStack(RIGHT_TURN_CONTROL_SIGN));
+					items.add(new ItemStack(RIGHT_TURN_CONTROL_WIDE));
 					items.add(new ItemStack(CUSTOM_PHASE_BOARD));
 					items.add(new ItemStack(TRAFFIC_LIGHT_BRUSH));
 					// 杆件区顺序：细竖杆 / 粗竖杆 / 细横杆 / 粗横杆 / 细竖杆底座 / 细竖杆半砖底座 /
@@ -1253,6 +1315,51 @@ public class MzycTransit {
 		if (event.getWorld() instanceof net.minecraft.server.level.ServerLevel
 				&& event.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk) {
 			TrafficLightDisplayBlockEntity.ensureDisplayEntities((Level) event.getWorld(), chunk);
+		}
+	}
+
+	/** 网络线程收到的屏蔽请求，转到主线程执行。 */
+	private static void onBanLight(ServerPlayer player, FriendlyByteBuf buf) {
+		BlockPos pos = buf.readBlockPos();
+		int mask = buf.readVarInt();
+		player.server.execute(() -> applyBanMask(player, pos, mask));
+	}
+
+	/**
+	 * 把屏蔽掩码写进目标红绿灯的方块实体（不进方块状态，避免方块状态 ×32 拖慢启动）。
+	 *
+	 * <p>校验：目标仍是红绿灯（{@link TrafficLightC3Block}，相位 1..7 都算）、仍处于运作状态、
+	 * 掩码在 0..31、玩家在 64 格内。任一不满足就静默丢弃。</p>
+	 */
+	private static void applyBanMask(ServerPlayer player, BlockPos pos, int mask) {
+		Level level = player.level;
+		BlockState state = level.getBlockState(pos);
+		boolean sign = state.getBlock() instanceof RightTurnControlSignBlock
+				|| state.getBlock() instanceof RightTurnControlWideSignBlock;
+		boolean light = state.getBlock() instanceof TrafficLightC3Block;
+		if (!sign && !light) {
+			return;
+		}
+		if (light && state.getValue(TrafficLightC3Block.DISPLAY) == Display.OFF) {
+			// 关着的灯不开界面，也不接受屏蔽
+			return;
+		}
+		if (mask < 0 || mask > TrafficLightC3Block.BAN_ALL) {
+			return;
+		}
+		if (player.distanceToSqr(Vec3.atCenterOf(pos)) > 64.0D * 64.0D) {
+			return;
+		}
+		BlockEntity blockEntity = level.getBlockEntity(pos);
+		if (sign) {
+			// 右转控制牌只有“字亮 / 不亮”两种：掩码 0 恢复发光，非 0 屏蔽
+			if (blockEntity instanceof RightTurnControlSignBlockEntity signEntity) {
+				signEntity.setBanned(mask != 0);
+			}
+			return;
+		}
+		if (blockEntity instanceof TrafficLightDisplayBlockEntity display) {
+			display.setBannedMask(mask);
 		}
 	}
 
