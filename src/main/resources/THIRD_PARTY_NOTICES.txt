@@ -55,20 +55,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Minecraft Transit Railway (MTR) — 界面版式来源
+Minecraft Transit Railway (MTR) — 界面代码来源
 ===================================================
 
-本模组的「自定义相位板」控制界面（CustomPhaseDashboardScreen）按 Minecraft Transit
-Railway 铁路仪表板的版式逐项复刻（1.21.1 版为原版 Screen 重绘，不引用 MTR 的界面代码），
-包括但不限于：
-  - DashboardScreen 的整体布局（左侧 144 像素面板、顶部页签、底部操作行）
-  - WidgetMap 世界地图（拖拽平移、滚轮缩放、地图瓦片绘制）
-  - DashboardList 列表控件（搜索、翻页、悬浮操作图标）
-  - WidgetColorSelector 颜色选择器
-  - DeleteConfirmationScreen 删除确认框
-  - 列表行与翻页图标：assets/mzyctransit/textures/gui/icon_{find,draw_area,edit,delete,left,right}.png
-    及其 _highlighted 变体，复制自 MTR 4.0.5 的 assets/mtr/textures/gui/sprites/mtr/ 同名 40×40 资源，
-    绘制时缩放到 20×20
+本模组的「自定义相位板」控制界面（CustomPhaseDashboardScreen）直接复用并改编了
+Minecraft Transit Railway 的铁路仪表板实现，包括但不限于：
+  - org.mtr.mod.screen.DashboardScreen 的整体布局（左侧 144 像素面板、顶部页签、底部操作行）
+  - org.mtr.mod.screen.WidgetMap 世界地图（拖拽平移、滚轮缩放、地图瓦片绘制）
+  - org.mtr.mod.screen.DashboardList 列表控件（搜索、翻页、悬浮操作图标）
+  - org.mtr.mod.screen.WidgetColorSelector 颜色选择器
+  - org.mtr.mapping.* 映射层与 org.mtr.mod.client.IDrawing 绘制工具
   - 自定义相位板物品的贴图：取自 mtr:item/dashboard 的底板（assets/mtr/textures/item/dashboard.png），
     复制为 assets/mzyctransit/textures/item/custom_phase_board.png 并去掉 MTR 的车头图标层
 

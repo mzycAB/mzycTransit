@@ -28,6 +28,8 @@ public class MzycTransitClient implements ClientModInitializer {
 		MzycTransit.CUSTOM_PHASE_SCREEN_OPENER = MzycTransitClient::openCustomPhaseScreen;
 		// 红绿灯刷子：右键相位 6 的灯打开人行绿灯时长界面
 		MzycTransit.PHASE6_SCREEN_OPENER = MzycTransitClient::openPhase6Screen;
+		// 石斧右键运作中的红绿灯 / 右转控制牌：打开封灯界面（纯客户端）
+		MzycTransit.BAN_LIGHT_SCREEN_OPENER = MzycTransitClient::openBanScreen;
 		CustomPhaseClientData.init();
 		com.mzycab.mzyctransit.client.phase6.Phase6ClientData.init();
 		// 灯头破坏碎屑：客户端工厂直接 new TerrainParticle，绕开原版
@@ -41,6 +43,9 @@ public class MzycTransitClient implements ClientModInitializer {
 		// 灯镜 / 箭头 / 数码管 改为按相位实时绘制的薄片：
 		// 相位在客户端用世界时钟现算，方块状态只区分亮/灭，因此每秒跳数字不会重建区块网格。
 		BlockEntityRendererRegistry.register(MzycTransit.TRAFFIC_LIGHT_DISPLAY_BE, TrafficLightDisplayRenderer::new);
+		// 右转控制牌的文字自发光层：同一套 beaconBeam 管线，按朝向取文字薄片画在牌面上
+		BlockEntityRendererRegistry.register(MzycTransit.RIGHT_TURN_CONTROL_SIGN_BE,
+				RightTurnControlSignRenderer::new);
 
 		// 全部动态竖向红绿灯（圆形版与箭头版）的灯腔都是透明开孔，外壳贴图带透明像素，
 		// 需要 cutout 渲染层；其余贴图都不透明，走 cutout 与走 solid 视觉完全一致。
@@ -151,6 +156,27 @@ public class MzycTransitClient implements ClientModInitializer {
 			return minecraft.screen == screen;
 		} catch (RuntimeException exception) {
 			MzycTransit.LOGGER.warn("打开红绿灯刷子界面失败", exception);
+			return false;
+		}
+	}
+
+	/**
+	 * 打开封灯界面（石斧右键运作中的红绿灯 / 右转控制牌）。
+	 *
+	 * @param pos 被右键的方块位置
+	 * @return 界面是否成功打开
+	 */
+	public static boolean openBanScreen(BlockPos pos) {
+		try {
+			Minecraft minecraft = Minecraft.getInstance();
+			if (minecraft == null || minecraft.player == null || minecraft.level == null) {
+				return false;
+			}
+			Screen screen = new BanLightScreen(pos);
+			minecraft.setScreen(screen);
+			return minecraft.screen == screen;
+		} catch (RuntimeException exception) {
+			MzycTransit.LOGGER.warn("打开封灯界面失败", exception);
 			return false;
 		}
 	}

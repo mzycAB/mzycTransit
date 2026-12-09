@@ -1,6 +1,7 @@
 package com.mzycab.mzyctransit.block;
 
 import com.mojang.serialization.MapCodec;
+import com.mzycab.mzyctransit.MzycTransit;
 import com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvents;
@@ -50,6 +51,17 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 
 	/** 倒计时每个数字持续 1 秒（20 tick），数完 01 后保持显示到本相位结束。 */
 	public static final int COUNTDOWN_STEP_TICKS = 20;
+
+	/**
+	 * 封灯掩码的五个位：红 / 黄 / 绿 三个灯镜，红 / 绿 两组倒计时数字。
+	 * 掩码存在显示承载实体的 {@code bannedMask} 里（不进方块状态），渲染器按位决定画不画。
+	 */
+	public static final int BAN_RED = 1;
+	public static final int BAN_YELLOW = 1 << 1;
+	public static final int BAN_GREEN = 1 << 2;
+	public static final int BAN_RED_DIGIT = 1 << 3;
+	public static final int BAN_GREEN_DIGIT = 1 << 4;
+	public static final int BAN_ALL = BAN_RED | BAN_YELLOW | BAN_GREEN | BAN_RED_DIGIT | BAN_GREEN_DIGIT;
 
 	protected static final int GREEN_NUMBERS = 10;
 	protected static final int RED_NUMBERS = 15;
@@ -143,6 +155,31 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 	}
 
 	/**
+	 * 当前显示形态的“灯”是否被封：红族查红灯位、绿族查绿灯位、纯黄查黄灯位。
+	 * 黄闪的熄灭半周期本来就不画灯，交给调用方先挡掉。
+	 */
+	public static boolean lampBanned(Display display, int mask) {
+		if (display.isRedFamily()) {
+			return (mask & BAN_RED) != 0;
+		}
+		if (display.isGreenFamily()) {
+			return (mask & BAN_GREEN) != 0;
+		}
+		return display.isYellow() && (mask & BAN_YELLOW) != 0;
+	}
+
+	/** 当前显示形态的倒计时数字是否被封：红族查红数字位、绿族查绿数字位。 */
+	public static boolean digitsBanned(Display display, int mask) {
+		if (display.isRedFamily()) {
+			return (mask & BAN_RED_DIGIT) != 0;
+		}
+		if (display.isGreenFamily()) {
+			return (mask & BAN_GREEN_DIGIT) != 0;
+		}
+		return false;
+	}
+
+	/**
 	 * 放置时默认开启，写入当前的显示状态（仅用于“亮/灭”判断，画面由客户端按时钟实时推算）。
 	 */
 	@Override
@@ -152,8 +189,9 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 	}
 
 	/**
-	 * 石斧右键开启/关闭红绿灯：
-	 * 开机 = 立即对齐全局时钟相位并进入自动循环；关机 = 全灭，循环停止。
+	 * 石斧右键：
+	 * 运作中的灯（亮着）= 打开屏蔽界面（纯客户端，不改动世界）；
+	 * 关着的灯 = 开机，立即对齐全局时钟相位并进入自动循环。
 	 */
 	@Override
 	public ItemInteractionResult useItemOn(ItemStack itemStack, BlockState state, Level level, BlockPos pos,
@@ -162,10 +200,15 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 		if (!stack.is(Items.STONE_AXE)) {
 			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 		}
+		if (state.getValue(DISPLAY) != Display.OFF) {
+			// 运作中的灯：石斧右键打开屏蔽界面（纯客户端，不改动世界）
+			if (level.isClientSide && MzycTransit.BAN_LIGHT_SCREEN_OPENER != null) {
+				MzycTransit.BAN_LIGHT_SCREEN_OPENER.apply(pos);
+			}
+			return ItemInteractionResult.sidedSuccess(level.isClientSide);
+		}
 		if (!level.isClientSide) {
-			boolean turningOn = state.getValue(DISPLAY) == Display.OFF;
-			Display target = turningOn ? litPhaseOf(level.getGameTime()) : Display.OFF;
-			level.setBlock(pos, state.setValue(DISPLAY, target), Block.UPDATE_CLIENTS);
+			level.setBlock(pos, state.setValue(DISPLAY, litPhaseOf(level.getGameTime())), Block.UPDATE_CLIENTS);
 			level.playSound(null, pos, SoundEvents.AXE_STRIP, SoundSource.BLOCKS, 1.0F, 1.0F);
 		}
 		return ItemInteractionResult.sidedSuccess(level.isClientSide);

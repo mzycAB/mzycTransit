@@ -63,3 +63,18 @@ logs/
 
 /libs/
 
+
+# forge
+
+.mcp/
+run-*/
+crash-reports/
+
+# 打补丁 / 改模型脚本留下的临时与备份文件
+
+*.bak
+*.orig
+*.rej
+*.tmp
+Thumbs.db
+desktop.ini

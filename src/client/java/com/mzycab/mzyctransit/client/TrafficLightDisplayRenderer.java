@@ -1,6 +1,7 @@
 package com.mzycab.mzyctransit.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mzycab.mzyctransit.MzycTransit;
 import com.mzycab.mzyctransit.block.Display;
 import com.mzycab.mzyctransit.block.GreenFlash;
@@ -17,13 +18,23 @@ import com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 红绿灯显示部件渲染器：按 (种类, 朝向, 当前相位) 从“显示部件索引方块”取一张
@@ -46,6 +57,45 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 	private static final BlockState[] OVERLAY_STATES = new BlockState[KIND_COUNT * DISPLAY_COUNT * 4];
 	/** 人行红绿灯显示层：18 种状态 × 4 朝向，同样每种只拼一次。 */
 	private static final BlockState[] R2_STATES = new BlockState[PedestrianDisplay.values().length * 4];
+
+	/**
+	 * 灯面叠层：PIDS 同款「屏幕背光」管线。
+	 * <p>
+	 * {@code beacon_beam} 着色器只做「贴图 × 顶点色」，<b>不采样光照贴图、不算法线方向光</b>；
+	 * 灯镜 / 箭头 / 数码管 / 人形因此不再受方块光照影响，任何时间、任何角度都是贴图原色。
+	 * <p>
+	 * 第二个参数 true → 半透明混合 + <b>只写颜色不写深度</b>。灯面在灯腔里、外壳是实心且已写深度，
+	 * 所以背面由深度测试挡住；代价是灯面本身不再写深度（和玻璃等半透明物重叠时按绘制顺序叠加）。
+	 */
+	private static final RenderType LAMP_LAYER =
+			RenderType.beaconBeam(TextureAtlas.LOCATION_BLOCKS, true);
+
+	/**
+	 * 灯面 quad 表缓存（按 BlockState）。
+	 * <p>
+	 * 灯面模型都是 multipart 的：{@code MultiPartBakedModel.getQuads} 每次调用都要新建一个
+	 * ArrayList，并按命中的每个 selector 再 {@code RandomSource.create} 一次；而原版
+	 * {@code ModelBlockRenderer.renderModel} 一层要查 6 个方向 + null 共 7 次。
+	 * 一台灯每帧就是 7 个列表，H10 两层翻倍，站点多时全是每秒几万的短命对象。
+	 * <p>
+	 * 合并后的 quad 表是只读的，同一个 BakedModel 每次查询结果恒定（随机种子固定），所以按
+	 * BlockState 缓存一份，每帧只做一次查表 + 顶点搬运。
+	 * <p>
+	 * 失效判定用「烘焙模型实例」：资源重载会重建 BakedModel，实例变了就重算。
+	 * 不能用 {@code BlockRenderDispatcher} 实例判定——它重载时不会被替换，只是内部
+	 * {@code BlockModelShaper.replaceCache} 换了 state→model 的表。
+	 */
+	private static final Map<BlockState, LampQuads> LAMP_QUADS = new IdentityHashMap<>();
+
+	private static final class LampQuads {
+		final BakedModel model;
+		final List<BakedQuad> quads;
+
+		LampQuads(BakedModel model, List<BakedQuad> quads) {
+			this.model = model;
+			this.quads = quads;
+		}
+	}
 
 	public TrafficLightDisplayRenderer(BlockEntityRendererProvider.Context context) {
 	}
@@ -98,10 +148,13 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 		if (level == null) {
 			return;
 		}
+		// 封灯掩码：五个灯面（红 / 黄 / 绿 / 红数字 / 绿数字）各占一位，被封的灯面一律不画。
+		// 掩码存在方块实体里（不进方块状态），同步与存档都由方块实体负责。
+		int banned = entity.bannedMask();
 		// 人行红绿灯：两格人形 + 黄色读秒，走专属显示层
 		if (lightBlock instanceof TrafficLightR2PlanBlock pedestrian) {
 			renderPedestrian(pedestrian, state, level, entity.getBlockPos(), level.getGameTime(), partialTick,
-					poseStack, bufferSource, packedOverlay);
+					banned, poseStack, bufferSource, packedOverlay);
 			return;
 		}
 		OverlayKind kind = lightBlock.overlayKind();
@@ -128,42 +181,46 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 		if (display == Display.FLASH_DARK || display == Display.OFF) {
 			return;
 		}
-		Direction facing = state.getValue(TrafficLightOverlayBlock.FACING);
-		// 灯镜 / 箭头 / 数码管 是自发光部件，统一给全亮：方块实体渲染拿到的是“方块所在格”的
-		// 光照（灯座本身是实心方块，亮度为 0），若沿用会把灯面画成普通方块的样子；
-		// 过去这些面在区块网格里取的是面外侧空气格的光照（被自身发光照到 15），故看起来是亮的。
-		// 渲染器每次现取：资源重载会替换 BlockRenderDispatcher 实例，缓存下来会用到旧的那份。
-		BlockRenderDispatcher renderer = Minecraft.getInstance().getBlockRenderer();
-		// 绿灯最后 3 秒：灯镜 / 箭头灭-亮各 7.5 tick 交替 4 次。digital 数字不参与，始终显示。
+		// 绿灯最后 3 秒：灯镜 / 箭头灭-亮各 7.5 tick 交替 4 次。数字不参与，始终显示。
 		final boolean lampDark = GreenFlash.isDark(greenRemaining - partialTick);
+		// 灯镜与倒计时数字各封各的：红灯位只管灯镜，红数字位只管数字；
+		// 绿灯最后 3 秒的“灭”半段也只灭灯镜，不连累数字。
+		final Display lens = baseColor(display);
+		final boolean lampHidden = lampDark || TrafficLightC3Block.lampBanned(display, banned);
+		final boolean digitsShown = display != lens && kind != OverlayKind.TRAM
+				&& !TrafficLightC3Block.digitsBanned(display, banned);
+		Direction facing = state.getValue(TrafficLightOverlayBlock.FACING);
+		// 灯镜 / 箭头 / 数码管 / 人形统一走 PIDS 同款「屏幕背光」管线（见 LAMP_LAYER）：
+		// 几何仍是原版烘焙模型（与旧 renderSingleBlock 逐像素一致），只是换掉 RenderType，
+		// 不再采样光照贴图，夜里 / 白天 / 光影包下都按贴图原色出图。
+		// 壳子本身已不发光（litLightDecor 去掉了 15 级光照），世界照明回到常态。
 		if (state.getBlock() instanceof TrafficLightH10PlanBlock) {
-			// 横向红绿灯要分两层画：灯镜挪到当前颜色那一格，倒计时数码管留在中灯。
-			Display lens = baseColor(display);
-			if (!lampDark) {
+			// 横向红绿灯分两层画：灯镜挪到当前颜色那一格，倒计时数码管留在中灯。
+			// 灯镜与数字分别判断，封一个不影响另一个。
+			if (!lampHidden) {
 				poseStack.pushPose();
 				translateToHorizontalLamp(poseStack, facing, lens);
-				renderer.renderSingleBlock(overlayState(kind, lens, facing),
-						poseStack, bufferSource, LightTexture.FULL_BRIGHT, packedOverlay);
+				renderLamp(overlayState(kind, lens, facing), poseStack, bufferSource, packedOverlay);
 				poseStack.popPose();
 			}
-			if (lens != display && kind != OverlayKind.TRAM) {
-				// 数码管与竖向红绿灯同在灯箱中心，不需要平移（横向中灯与竖向中灯只差 0.1 像素）
-				renderer.renderSingleBlock(overlayState(OverlayKind.DIGIT, display, facing),
-						poseStack, bufferSource, LightTexture.FULL_BRIGHT, packedOverlay);
+			if (digitsShown) {
+				renderLamp(overlayState(OverlayKind.DIGIT, display, facing),
+						poseStack, bufferSource, packedOverlay);
 			}
 			return;
 		}
-		if (lampDark) {
-			// 竖向 / 黄色红绿灯的灯镜与数字本来在同一张薄片上，熄灭的半段改画纯数码管那一层，
-			// 这样只有灯 / 箭头在闪，读秒数字一直亮着。
-			if (kind != OverlayKind.TRAM) {
-				renderer.renderSingleBlock(overlayState(OverlayKind.DIGIT, display, facing),
-						poseStack, bufferSource, LightTexture.FULL_BRIGHT, packedOverlay);
+		if (lampHidden) {
+			// 灯镜 / 箭头被封，或正处在绿灯闪烁的熄灭半段：只画读秒数字那一层。
+			// 数字也被封（或本来就没数字）就什么都不画。
+			if (digitsShown) {
+				renderLamp(overlayState(OverlayKind.DIGIT, display, facing),
+						poseStack, bufferSource, packedOverlay);
 			}
 			return;
 		}
-		renderer.renderSingleBlock(overlayState(kind, display, facing),
-				poseStack, bufferSource, LightTexture.FULL_BRIGHT, packedOverlay);
+		// 灯镜要亮：数字被封（或本来就没有数字）时只画纯色灯镜，否则画带数字的整层。
+		renderLamp(overlayState(kind, digitsShown ? display : lens, facing),
+				poseStack, bufferSource, packedOverlay);
 	}
 
 	/**
@@ -171,10 +228,13 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 	 *
 	 * <p>灯格人形跟普通绿灯一样，最后 3 秒灭-亮各 7.5 tick；读秒数字不跟着闪。
 	 * 红灯不读秒，红灯时长本身就是“直行黄灯 + 直行红灯”。</p>
+	 *
+	 * <p>封灯：红人 / 绿人各由红、绿灯位管；人行灯的黄色 88 是<b>人行绿灯的读秒</b>，
+	 * 所以归绿数字位（界面上就是“黄色 88”）。红数字位对人行灯没有意义（红灯不读秒）。</p>
 	 */
 	private static void renderPedestrian(TrafficLightR2PlanBlock block, BlockState state, Level level,
-			BlockPos pos, long gameTime, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource,
-			int packedOverlay) {
+			BlockPos pos, long gameTime, float partialTick, int banned, PoseStack poseStack,
+			MultiBufferSource bufferSource, int packedOverlay) {
 		Display display = block.phaseAt(level, pos, gameTime);
 		int greenRemaining = display.isGreenFamily() ? block.greenRemainingAt(level, pos, gameTime) : 0;
 		// 相位 5 的人行灯也参与自定义相位：被路口接管时灯面完全听路口的（绿 / 红 / 黄 / 关）。
@@ -193,24 +253,38 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 		final boolean lampDark = GreenFlash.isDark(greenRemaining - partialTick);
 		// 路口给出黄灯时车流已在收尾，行人必须停：人行灯显示红灯而不是灭掉。
 		// 未被路口接管的相位 5 人行灯仍是原来的“默认不亮”，不受这里影响。
-		final PedestrianDisplay lamp = display.isGreenFamily()
+		PedestrianDisplay lamp = display.isGreenFamily()
 				? (lampDark ? PedestrianDisplay.OFF : PedestrianDisplay.GREEN)
 				: (display.isRedFamily() || (fromJunction && display.isYellow()))
 						? PedestrianDisplay.RED : PedestrianDisplay.OFF;
+		// 人被红 / 绿灯位管；黄色 88 是人行绿灯的读秒，归绿数字位。两者各封各的：
+		// 封人形不影响读秒，封读秒也不影响人形。
+		if ((lamp == PedestrianDisplay.GREEN && (banned & TrafficLightC3Block.BAN_GREEN) != 0)
+				|| (lamp == PedestrianDisplay.RED && (banned & TrafficLightC3Block.BAN_RED) != 0)) {
+			lamp = PedestrianDisplay.OFF;
+		}
+		final boolean digitBanned = (banned & TrafficLightC3Block.BAN_GREEN_DIGIT) != 0;
 		final Direction facing = state.getValue(TrafficLightOverlayBlock.FACING);
-		final BlockRenderDispatcher renderer = Minecraft.getInstance().getBlockRenderer();
 		if (counting) {
 			// 读秒：人形和数字是同一个模型的两个部件，一定在同一格、数字一定在人形右边。
-			// 闪烁的“灭”半段换只画数字的那一层，人形熄掉、数字不跟着闪。
+			// 四种组合分开画：人+数字 / 只有人 / 只有数字 / 都没有。
 			int digit = (greenRemaining + TrafficLightC3Block.COUNTDOWN_STEP_TICKS - 1)
 					/ TrafficLightC3Block.COUNTDOWN_STEP_TICKS;
-			renderer.renderSingleBlock(r2State(lampDark ? PedestrianDisplay.digitOf(digit)
-					: PedestrianDisplay.countOf(digit), facing), poseStack, bufferSource,
-					LightTexture.FULL_BRIGHT, packedOverlay);
+			if (lamp == PedestrianDisplay.OFF) {
+				if (!digitBanned) {
+					renderLamp(r2State(PedestrianDisplay.digitOf(digit), facing), poseStack, bufferSource,
+							packedOverlay);
+				}
+				return;
+			}
+			renderLamp(r2State(digitBanned ? PedestrianDisplay.GREEN
+					: PedestrianDisplay.countOf(digit), facing), poseStack, bufferSource, packedOverlay);
 			return;
 		}
-		renderer.renderSingleBlock(r2State(lamp, facing), poseStack, bufferSource, LightTexture.FULL_BRIGHT,
-				packedOverlay);
+		if (lamp == PedestrianDisplay.OFF) {
+			return;
+		}
+		renderLamp(r2State(lamp, facing), poseStack, bufferSource, packedOverlay);
 	}
 
 	/** 把带倒计时的显示压回纯色：GREEN_05 → GREEN、RED_15 → RED，其余原样。 */
@@ -222,6 +296,53 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 			return Display.RED;
 		}
 		return display;
+	}
+
+	/**
+	 * 画一层灯面：PIDS 同款「屏幕背光」。
+	 * <p>
+	 * 几何来自<b>同一份烘焙模型</b>（{@code getBlockModel} + 每方向 {@code getQuads}），
+	 * 顶点逐条 {@code putBulkData} 出去，等价于原版
+	 * {@code ModelBlockRenderer.renderModel(pose, consumer, state, model, 1,1,1, FULL_BRIGHT, overlay)}：
+	 * 顶点色 1/1/1（颜色即使 tinted 也会被 clamp 成 1）、光照 {@link LightTexture#FULL_BRIGHT}、
+	 * overlay 原样透传，所以几何、UV、旋转、破坏裂纹与旧管线完全一致。
+	 * 区别只在 consumer 取自 {@link #LAMP_LAYER}（信标光柱着色器，不采样光照贴图、不做方向光）。
+	 * <p>
+	 * 不做任何外浮：灯片在模型里是独立的零厚度面（z = 12.9），壳体的元素里没有同一 z 的面，
+	 * 本来就不共面，外浮只会有把灯片顶出灯腔的风险。
+	 */
+	private static void renderLamp(BlockState state, PoseStack poseStack, MultiBufferSource bufferSource,
+			int packedOverlay) {
+		// 每次现取：模型表与资源重载相关，缓存下来会用到旧的那份。
+		BlockRenderDispatcher renderer = Minecraft.getInstance().getBlockRenderer();
+		BakedModel model = renderer.getBlockModel(state);
+		VertexConsumer consumer = bufferSource.getBuffer(LAMP_LAYER);
+		PoseStack.Pose pose = poseStack.last();
+		for (BakedQuad quad : lampQuads(model, state)) {
+			consumer.putBulkData(pose, quad, 1.0F, 1.0F, 1.0F, 1.0F, LightTexture.FULL_BRIGHT, packedOverlay);
+		}
+	}
+
+	/**
+	 * 取该状态的灯面 quad 表（6 个方向 + null，顺序与原版一致），按 BlockState 缓存。
+	 * 随机种子固定为原版用的 42 且逐个方向重置，所以缓存结果与原版每帧现算逐条相同。
+	 */
+	private static List<BakedQuad> lampQuads(BakedModel model, BlockState state) {
+		LampQuads cached = LAMP_QUADS.get(state);
+		if (cached != null && cached.model == model) {
+			return cached.quads;
+		}
+		List<BakedQuad> quads = new ArrayList<>();
+		RandomSource random = RandomSource.create(42L);
+		for (Direction direction : Direction.values()) {
+			random.setSeed(42L);
+			quads.addAll(model.getQuads(state, direction, random));
+		}
+		random.setSeed(42L);
+		quads.addAll(model.getQuads(state, null, random));
+		List<BakedQuad> result = List.copyOf(quads);
+		LAMP_QUADS.put(state, new LampQuads(model, result));
+		return result;
 	}
 
 	/**

@@ -13,7 +13,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * MTR「信号连接器 / 信号移除器」在本模组内的复制品（16 色 × 连接器 / 移除器 = 32 个物品）。
+ * MTR「信号连接器 / 信号移除器」在本模组内的复制品（白色一套：连接器 + 移除器 = 2 个物品）。
  *
  * <p><b>为什么是复制品：</b>原版 MTR 的信号连接器点两个区间节点给中间那段轨道染色，但它不认红绿灯；
  * 本模组需要在“点节点 → 点红绿灯 → 点节点 b”时顺手把这盏灯绑到这段区间上。以前的做法是
@@ -28,19 +28,20 @@ import java.util.List;
  * <p><b>为什么用反射而不是直接 new：</b>MTR 的包名随版本变（{@code org.mtr.mod.item} 配
  * {@code ItemSettings}、{@code org.mtr.item} 配 {@code Item.Properties}、老版是 {@code mtr.item}
  * 配 {@code DyeColor}）。直接 import 任意一边，玩家装别的版本就会 {@code NoClassDefFoundError}，
- * 而且是在登记那一刻炸、被上层 catch 住后整组 32 个物品静默消失。所以这里只按类名探测，谁在就用谁。</p>
+ * 而且是在登记那一刻炸、被上层 catch 住后整组物品静默消失。所以这里只按类名探测，谁在就用谁。</p>
  *
- * <p><b>没有 MTR 也一样能用：</b>这 32 件不只是“MTR 区间连接器”。相位 6 的“红绿灯 ↔ 手动按钮”连线
+ * <p><b>没有 MTR 也一样能用：</b>这 2 件不只是“MTR 区间连接器”。相位 6 的“红绿灯 ↔ 手动按钮”连线
  * （{@code Phase6Server}）、移除器删线、以及手持时画出的连线预览，全部由本模组自己的右键监听
  * （{@code StopBindingClient} / {@code StopBindingServer}）按<b>注册名</b>处理，不碰 MTR 的任何类型；
  * 没装 MTR 时它们仍是完整可用的工具，只有“两下点轨道节点给 MTR 区间染色”做不了
  * （轨道节点本身就是 MTR 的方块）。</p>
  */
 public final class CopiedSignalItems {
-	/** 与原版染料同序：MTR 的 {@code ItemSignalModifier.COLORS} 就是按这个顺序存的 RGB。 */
-	public static final String[] COLORS = {
-			"white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
-			"light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black" };
+	/**
+	 * 只保留白色一套（区间创建器 / 区间删除器），其余 15 色已删除。
+	 * 颜色序号 0 就是原版染料表的白色，MTR 的 {@code ItemSignalModifier.COLORS} 也按这个顺序存 RGB。
+	 */
+	public static final String[] COLORS = { "white" };
 
 	/** 复制品连接器的注册名前缀（后接颜色名）。 */
 	public static final String CONNECTOR_PREFIX = MzycTransit.MOD_ID + ":signal_connector_";
@@ -88,8 +89,8 @@ public final class CopiedSignalItems {
 	}
 
 	/**
-	 * 注册 32 个复制品物品。永远注册：有可用的 MTR 物品类就用它，否则用本模组自己的工具物品顶上；
-	 * 单个颜色创建失败也只退化成同 id 的本模组工具，不会让整组（或整个模组）起不来。
+	 * 注册白色一套复制品物品（连接器 + 移除器）。永远注册：有可用的 MTR 物品类就用它，
+	 * 否则用本模组自己的工具物品顶上；创建失败也只退化成同 id 的本模组工具，不会让整个模组起不来。
 	 */
 	public static void register() {
 		int flavour = detectFlavour();
