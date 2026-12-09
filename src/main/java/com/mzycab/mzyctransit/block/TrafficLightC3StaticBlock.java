@@ -1,5 +1,6 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
 import com.mzycab.mzyctransit.MzycTransit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
@@ -8,6 +9,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -20,6 +22,7 @@ import java.util.function.Function;
  * <p>石斧右键打开配置界面：不修改任何方块状态，界面打开与否均不在聊天栏输出任何提示。</p>
  */
 public class TrafficLightC3StaticBlock extends DirectionalModelBlock {
+
 	public TrafficLightC3StaticBlock(BlockBehaviour.Properties properties) {
 		this(properties, ModelShapes.TRAFFIC_LIGHT_C3);
 	}

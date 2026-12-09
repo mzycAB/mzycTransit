@@ -1,7 +1,9 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -12,6 +14,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * 也不会进入绿灯末段闪烁。</p>
  */
 public class TrafficLightR2StaticBlock extends TrafficLightR2PlanBlock implements FixedPhaseLight {
+
 	private final Display fixed;
 
 	/** 仅给 codec 用；实际注册的灯都用下面带参数的那个构造。 */

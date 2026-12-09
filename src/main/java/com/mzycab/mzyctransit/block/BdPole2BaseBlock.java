@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -7,6 +9,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * 0.5 从粗杆底座缩到 3.9 格，模型与碰撞箱来自 bd_pole_2_base.json。
  */
 public class BdPole2BaseBlock extends DirectionalModelBlock {
+
 	public BdPole2BaseBlock(BlockBehaviour.Properties properties) {
 		super(properties, ModelShapes.BD_POLE_2_BASE);
 	}

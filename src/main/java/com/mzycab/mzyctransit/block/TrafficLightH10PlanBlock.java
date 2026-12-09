@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -12,14 +14,25 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * {@link com.mzycab.mzyctransit.client.TrafficLightDisplayRenderer} 里。</p>
  */
 public class TrafficLightH10PlanBlock extends TrafficLightPlanBlock {
+
+	/** 仅给 codec 用；实际注册的灯都用下面带参数的那个构造。 */
+	public TrafficLightH10PlanBlock(BlockBehaviour.Properties properties) {
+		this(properties, TrafficLightPlan.Function.STRAIGHT, TrafficLightPlan.Axis.NS, 1);
+	}
+
 	public TrafficLightH10PlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
 			TrafficLightPlan.Axis axis, int preset) {
 		this(properties, function, axis, preset, TrafficLightPlan.StraightStyle.CIRCLE);
 	}
 
 	public TrafficLightH10PlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
+			TrafficLightPlan.Axis axis, int preset, boolean arrowStraight) {
+		this(properties, function, axis, preset,
+				arrowStraight ? TrafficLightPlan.StraightStyle.ARROW : TrafficLightPlan.StraightStyle.CIRCLE);
+	}
+
+	public TrafficLightH10PlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
 			TrafficLightPlan.Axis axis, int preset, TrafficLightPlan.StraightStyle straightStyle) {
 		super(properties, function, axis, preset, straightStyle, ModelShapes.TRAFFIC_LIGHT_H10);
 	}
-
 }

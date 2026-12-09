@@ -19,6 +19,11 @@ import net.minecraft.network.chat.Component;
  */
 public class Phase6TimeScreen extends Screen {
 	private final BlockPos pos;
+	/**
+	 * 真正要改的那一组：这一组的按钮位置。
+	 * 服务端只按按钮找组，所以同一盏灯如果还被别的组连过，别的组一概不动。
+	 */
+	private final BlockPos target;
 	private EditBox field;
 	private int seconds;
 
@@ -26,6 +31,8 @@ public class Phase6TimeScreen extends Screen {
 		super(Component.literal("人行红绿灯绿灯时间"));
 		this.pos = pos;
 		Phase6ClientData.Group group = Phase6ClientData.groupAt(pos);
+		// 右键的是灯就换成这一组的按钮，别的组即使也连了这盏灯，一概不动
+		this.target = group == null ? pos : group.button();
 		int ticks = group == null ? Phase6Sequence.DEFAULT_PED_GREEN_TICKS : group.pedGreenTicks();
 		this.seconds = ticks / 20;
 	}
@@ -48,7 +55,9 @@ public class Phase6TimeScreen extends Screen {
 	private void apply() {
 		int value = parse();
 		FriendlyByteBuf buf = MzycNetwork.buf();
-		buf.writeBlockPos(this.pos);
+		// 只报这一组的按钮位置：服务端按“哪一组包含这个位置”找组，按钮只属于自己那一组，
+		// 于是同一条线连起来的灯一起改，别的组不动
+		buf.writeBlockPos(this.target);
 		buf.writeVarInt(value);
 		MzycNetwork.sendToServer(Phase6Server.SET_TIME_CHANNEL, buf);
 		this.onClose();

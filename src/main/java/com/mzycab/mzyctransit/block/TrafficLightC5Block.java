@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -9,8 +11,8 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * 只是外壳换成黄色灯体；配置后替换出来的动态灯见 {@link TrafficLightC5PlanBlock}。</p>
  */
 public class TrafficLightC5Block extends TrafficLightC3StaticBlock {
+
 	public TrafficLightC5Block(BlockBehaviour.Properties properties) {
 		super(properties, ModelShapes.TRAFFIC_LIGHT_C5);
 	}
-
 }

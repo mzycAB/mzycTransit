@@ -28,6 +28,7 @@ public final class CustomPhaseData extends SavedData {
 	}
 
 	public static CustomPhaseData get(ServerLevel level) {
+		// 1.20.1 的 DataStorage 只接受“读取函数 + 新建函数”，没有 1.20.4 的 SavedData.Factory
 		return level.getDataStorage().computeIfAbsent(CustomPhaseData::load, CustomPhaseData::new, DATA_NAME);
 	}
 

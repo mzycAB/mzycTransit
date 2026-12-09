@@ -36,6 +36,8 @@ public class MzycTransitClient {
 		MzycTransit.CUSTOM_PHASE_SCREEN_OPENER = MzycTransitClient::openCustomPhaseScreen;
 		// 红绿灯刷子：右键相位 6 的灯打开人行绿灯时长界面
 		MzycTransit.PHASE6_SCREEN_OPENER = MzycTransitClient::openPhase6Screen;
+		// 屏蔽红绿灯界面：石斧右键运作中的红绿灯打开
+		MzycTransit.BAN_LIGHT_SCREEN_OPENER = MzycTransitClient::openBanScreen;
 		CustomPhaseClientData.init();
 		com.mzycab.mzyctransit.client.phase6.Phase6ClientData.init();
 		// 红绿灯阻塞区间：旁听本模组复制的信号连接器/移除器的右键，以及服务端推下来的绑定同步与绘制。
@@ -59,9 +61,10 @@ public class MzycTransitClient {
 						options.getState()));
 	}
 
-	/** 灯镜 / 箭头 / 数码管 改为按相位实时绘制的薄片，挂在显示承载实体上。 */
+	/** 灯镜 / 箭头 / 数码管 改为按相位实时绘制的薄片，挂在显示承载实体上；右转控制牌的文字层同理。 */
 	private static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
 		event.registerBlockEntityRenderer(MzycTransit.TRAFFIC_LIGHT_DISPLAY_BE, TrafficLightDisplayRenderer::new);
+		event.registerBlockEntityRenderer(MzycTransit.RIGHT_TURN_CONTROL_SIGN_BE, RightTurnControlSignRenderer::new);
 	}
 
 	private static void onClientSetup(FMLClientSetupEvent event) {
@@ -174,6 +177,28 @@ public class MzycTransitClient {
 			return false;
 		}
 	}
+
+	/**
+	 * 打开屏蔽红绿灯界面（石斧右键运作中的红绿灯 / 右转控制牌）。
+	 *
+	 * @param pos 被右键的红绿灯或牌位置
+	 * @return 界面是否成功打开
+	 */
+	public static boolean openBanScreen(BlockPos pos) {
+		try {
+			Minecraft minecraft = Minecraft.getInstance();
+			if (minecraft == null || minecraft.player == null || minecraft.level == null) {
+				return false;
+			}
+			Screen screen = new BanLightScreen(pos);
+			minecraft.setScreen(screen);
+			return minecraft.screen == screen;
+		} catch (RuntimeException exception) {
+			MzycTransit.LOGGER.warn("打开屏蔽红绿灯界面失败", exception);
+			return false;
+		}
+	}
+
 
 	/**
 	 * 打开自定义相位板界面。

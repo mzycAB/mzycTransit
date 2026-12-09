@@ -1,5 +1,6 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
 import com.mzycab.mzyctransit.MzycTransit;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -98,17 +99,13 @@ public abstract class DirectionalModelBlock extends HorizontalDirectionalBlock {
 	 *
 	 * <p>原版的破坏粒子是按碰撞箱里的每个 box 撒的（每个 box 至少 2×2×2 个），
 	 * 灯头这类模型有七八十个 box，实测一次破坏会喷出几百个彩色粒子。所以这类方块在
-	 * 属性里标了 {@code noParticlesOnBreak()}，改为在这里按模型包围盒撒一小把 BLOCK
-	 * 粒子——粒子的贴图仍取自模型，颜色还是红绿灯自己的。</p>
-	 *
-	 * <p>注意 1.20.1 的原版不读取这个标记：{@code Level#destroyBlock} 无条件发 2001
-	 * 破坏事件，{@code shouldSpawnParticlesOnBreak()} 在 1.20.1 里没有任何调用点。
-	 * 因此原版碎屑仍会照常出现，这里的自定义碎屑只是叠加在上面的一小把，不会造成
-	 * “创造模式里一碎什么都没有”的情况。</p>
+	 * 属性里关掉了原版地形粒子（{@code Properties#noTerrainParticles}），改为在这里
+	 * 按模型包围盒撒一小把 BLOCK 粒子——粒子的贴图仍取自模型，颜色还是红绿灯自己的。</p>
 	 *
 	 * <p>挂在 {@code onRemove} 而不是 {@code playerWillDestroy}：后者只在生存模式
 	 * 破坏流程里被调用，创造模式（以及爆炸、指令清空）走的是 {@code Level#destroyBlock}，
-	 * 不会经过它。方块状态被移除为空气时必然触发 {@code onRemove}，所有破坏路径都能覆盖。</p>
+	 * 不会经过它——而原版粒子又被我们关了，结果就是创造模式里一碎连一个粒子都没有。
+	 * 方块状态被移除为空气时必然触发 {@code onRemove}，所有破坏路径都能覆盖。</p>
 	 */
 	@Override
 	public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {

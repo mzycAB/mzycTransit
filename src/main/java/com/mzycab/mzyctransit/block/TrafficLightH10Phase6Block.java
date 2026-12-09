@@ -1,10 +1,12 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
 import com.mzycab.mzyctransit.phase6.Phase6Lookup;
 import com.mzycab.mzyctransit.phase6.Phase6Sequence;
 import com.mzycab.mzyctransit.phase6.Phase6View;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -12,6 +14,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * {@link TrafficLightPhase6Block} 完全相同。
  */
 public class TrafficLightH10Phase6Block extends TrafficLightH10PlanBlock implements Phase6Light {
+
 	/** 仅给 codec 用；实际注册的灯都用下面带参数的那个构造。 */
 	public TrafficLightH10Phase6Block(BlockBehaviour.Properties properties) {
 		this(properties, TrafficLightPlan.Function.STRAIGHT, TrafficLightPlan.Axis.NS,

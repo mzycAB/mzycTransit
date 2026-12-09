@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -10,14 +12,25 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * 数码管这些薄片可以直接沿用竖向红绿灯的几何，不需要任何位移或缩放。</p>
  */
 public class TrafficLightC5PlanBlock extends TrafficLightPlanBlock {
+
+	/** 仅给 codec 用；实际注册的灯都用下面带参数的那个构造。 */
+	public TrafficLightC5PlanBlock(BlockBehaviour.Properties properties) {
+		this(properties, TrafficLightPlan.Function.STRAIGHT, TrafficLightPlan.Axis.NS, 1);
+	}
+
 	public TrafficLightC5PlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
 			TrafficLightPlan.Axis axis, int preset) {
 		this(properties, function, axis, preset, TrafficLightPlan.StraightStyle.CIRCLE);
 	}
 
 	public TrafficLightC5PlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
+			TrafficLightPlan.Axis axis, int preset, boolean arrowStraight) {
+		this(properties, function, axis, preset,
+				arrowStraight ? TrafficLightPlan.StraightStyle.ARROW : TrafficLightPlan.StraightStyle.CIRCLE);
+	}
+
+	public TrafficLightC5PlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
 			TrafficLightPlan.Axis axis, int preset, TrafficLightPlan.StraightStyle straightStyle) {
 		super(properties, function, axis, preset, straightStyle, ModelShapes.TRAFFIC_LIGHT_C5);
 	}
-
 }

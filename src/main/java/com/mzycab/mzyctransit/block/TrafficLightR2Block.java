@@ -1,5 +1,6 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
 import com.mzycab.mzyctransit.MzycTransit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
@@ -8,6 +9,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -21,6 +23,7 @@ import java.util.function.Function;
  * 同向直行相位走），选好相位与南北/东西后就替换成 {@link TrafficLightR2PlanBlock}。</p>
  */
 public class TrafficLightR2Block extends DirectionalModelBlock {
+
 	public TrafficLightR2Block(BlockBehaviour.Properties properties) {
 		super(properties, ModelShapes.TRAFFIC_LIGHT_R2);
 	}

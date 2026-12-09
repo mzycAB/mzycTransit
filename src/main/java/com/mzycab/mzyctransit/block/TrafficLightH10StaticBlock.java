@@ -1,7 +1,9 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -12,7 +14,13 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * 所以只会画一枚灯镜，不会出现数字层。</p>
  */
 public class TrafficLightH10StaticBlock extends TrafficLightH10PlanBlock implements FixedPhaseLight {
+
 	private final Display fixed;
+
+	/** 仅给 codec 用；实际注册的灯都用下面带参数的那个构造。 */
+	public TrafficLightH10StaticBlock(BlockBehaviour.Properties properties) {
+		this(properties, TrafficLightPlan.Function.STRAIGHT, TrafficLightPlan.StraightStyle.CIRCLE, Display.RED);
+	}
 
 	public TrafficLightH10StaticBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
 			TrafficLightPlan.StraightStyle straightStyle, Display fixed) {

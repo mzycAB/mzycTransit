@@ -1,7 +1,9 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -13,15 +15,28 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * 对应的箭头；调头箭头是 ∩ 形折回、箭头在左柄在右。</p>
  */
 public class TrafficLightPlanBlock extends TrafficLightC3Block {
+
 	private final TrafficLightPlan.Function function;
 	private final TrafficLightPlan.Axis axis;
 	private final int preset;
 	/** 直行灯的灯面样式：圆圈 / 箭头 / 电车竖条；非直行功能忽略此字段。 */
 	private final TrafficLightPlan.StraightStyle straightStyle;
 
+	/** 仅给 codec 用；实际注册的灯都用下面带参数的那个构造。 */
+	public TrafficLightPlanBlock(BlockBehaviour.Properties properties) {
+		this(properties, TrafficLightPlan.Function.STRAIGHT, TrafficLightPlan.Axis.NS, 1);
+	}
+
 	public TrafficLightPlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
 			TrafficLightPlan.Axis axis, int preset) {
 		this(properties, function, axis, preset, TrafficLightPlan.StraightStyle.CIRCLE);
+	}
+
+	/** 旧签名：{@code true} 表示箭头版直行，等价于 {@link TrafficLightPlan.StraightStyle#ARROW}。 */
+	public TrafficLightPlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
+			TrafficLightPlan.Axis axis, int preset, boolean arrowStraight) {
+		this(properties, function, axis, preset,
+				arrowStraight ? TrafficLightPlan.StraightStyle.ARROW : TrafficLightPlan.StraightStyle.CIRCLE);
 	}
 
 	public TrafficLightPlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,

@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -14,11 +16,16 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * 由自定义相位板按路口相位接管后才亮绿 / 红；没被接管时行人看不到任何灯面。</p>
  */
 public class TrafficLightR2PlanBlock extends TrafficLightC3Block {
+
 	/** 人行绿灯读秒窗口：绿灯最后 15 秒显示 15→01。 */
 	public static final int COUNTDOWN_WINDOW_TICKS = 15 * 20;
 
 	private final TrafficLightPlan.Axis axis;
 	private final int preset;
+
+	public TrafficLightR2PlanBlock(BlockBehaviour.Properties properties) {
+		this(properties, TrafficLightPlan.Axis.NS, 1);
+	}
 
 	public TrafficLightR2PlanBlock(BlockBehaviour.Properties properties, TrafficLightPlan.Axis axis, int preset) {
 		super(properties, ModelShapes.TRAFFIC_LIGHT_R2);

@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
+import com.mzycab.mzyctransit.MzycTransit;
 import com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvents;
@@ -13,6 +15,7 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -21,8 +24,8 @@ import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.phys.BlockHitResult;
 
 /**
- * 竖向红绿灯的公共灯体：三灯外壳、碰撞箱、石斧开关机、显示承载实体都在这里，
- * 模型与碰撞箱来自 jinzai_traffic_light_c3.bbmodel。
+ * 竖向红绿灯的公共灯体：三灯外壳、碰撞箱、石斧交互（运作中开屏蔽界面 / 关着的灯开机）、
+ * 显示承载实体都在这里，模型与碰撞箱来自 jinzai_traffic_light_c3.bbmodel。
  *
  * <p>具体相位由子类决定，实际注册的 32 道灯都是
  * {@link TrafficLightPlanBlock}，相位来自 {@link TrafficLightPlan} 的预设表。</p>
@@ -35,8 +38,23 @@ import net.minecraft.world.phys.BlockHitResult;
  * “亮/灭”（关机 = {@link Display#OFF}），具体红黄绿与倒计时全由时钟决定。</p>
  */
 public class TrafficLightC3Block extends DirectionalModelBlock implements EntityBlock {
+
 	/** 显示状态：关机 / 黄灯 / 绿灯倒计时 / 红灯倒计时。 */
 	public static final EnumProperty<Display> DISPLAY = EnumProperty.create("display", Display.class);
+
+	/**
+	 * 封灯掩码的五个位。掩码本身存在 {@link TrafficLightDisplayBlockEntity} 里，<b>不进方块状态</b>：
+	 * 放进方块状态会让每种灯的方块状态 ×32，拖慢模型烘焙与启动，也会让封灯触发区块网格重建。
+	 *
+	 * <p>五个灯面分别是 红灯 / 黄灯 / 绿灯 / 红色倒计时数字 / 绿色倒计时数字。
+	 * 人行灯只有红人 / 绿人 / 黄 88（人行绿灯的读秒）三面，黄 88 归绿数字位。</p>
+	 */
+	public static final int BAN_RED = 1;
+	public static final int BAN_YELLOW = 1 << 1;
+	public static final int BAN_GREEN = 1 << 2;
+	public static final int BAN_RED_DIGIT = 1 << 3;
+	public static final int BAN_GREEN_DIGIT = 1 << 4;
+	public static final int BAN_ALL = BAN_RED | BAN_YELLOW | BAN_GREEN | BAN_RED_DIGIT | BAN_GREEN_DIGIT;
 
 	/** 相位时长（tick，20 tick = 1 秒）：绿 26 秒（倒数 10→01，每个数字 1 秒，01 保持到相位结束）→ 黄 3 秒 → 红 31 秒（倒数 15→01）。 */
 	public static final int GREEN_TICKS = 520;
@@ -53,6 +71,10 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 	/** 薄片灯型：外壳内的灯镜 / 箭头用哪一套几何，由子类按功能覆盖。 */
 	public OverlayKind overlayKind() {
 		return OverlayKind.C3;
+	}
+
+	public TrafficLightC3Block(BlockBehaviour.Properties properties) {
+		this(properties, ModelShapes.TRAFFIC_LIGHT_C3);
 	}
 
 	/**
@@ -123,6 +145,31 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 		builder.add(DISPLAY);
 	}
 
+	/**
+	 * 当前显示形态的“灯”是否被封：红族查红灯位、绿族查绿灯位、纯黄查黄灯位。
+	 * 黄闪的熄灭半周期本来就不画灯，交给调用方先挡掉。
+	 */
+	public static boolean lampBanned(Display display, int mask) {
+		if (display.isRedFamily()) {
+			return (mask & BAN_RED) != 0;
+		}
+		if (display.isGreenFamily()) {
+			return (mask & BAN_GREEN) != 0;
+		}
+		return display.isYellow() && (mask & BAN_YELLOW) != 0;
+	}
+
+	/** 当前显示形态的倒计时数字是否被封：红族查红数字位、绿族查绿数字位。 */
+	public static boolean digitsBanned(Display display, int mask) {
+		if (display.isRedFamily()) {
+			return (mask & BAN_RED_DIGIT) != 0;
+		}
+		if (display.isGreenFamily()) {
+			return (mask & BAN_GREEN_DIGIT) != 0;
+		}
+		return false;
+	}
+
 	/** 显示承载实体：只作为方块实体渲染器的挂载点，不带数据、不参与刻更新。 */
 	@Override
 	public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
@@ -139,8 +186,12 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 	}
 
 	/**
-	 * 石斧右键开启/关闭红绿灯：
-	 * 开机 = 立即对齐全局时钟相位并进入自动循环；关机 = 全灭，循环停止。
+	 * 石斧右键：
+	 * <ul>
+	 *   <li><b>运作中的灯（相位 1..7）</b>：打开屏蔽红绿灯界面，每个灯面各封各的；服务端只把这次
+	 *   交互吃掉，方块状态一点不动。</li>
+	 *   <li><b>关着的灯</b>：开机，立即对齐全局时钟相位并进入自动循环。</li>
+	 * </ul>
 	 */
 	@Override
 	public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
@@ -149,10 +200,15 @@ public class TrafficLightC3Block extends DirectionalModelBlock implements Entity
 		if (!stack.is(Items.STONE_AXE)) {
 			return InteractionResult.PASS;
 		}
+		if (state.getValue(DISPLAY) != Display.OFF) {
+			// 运作中的灯：石斧右键打开屏蔽界面（纯客户端，不改动世界）
+			if (level.isClientSide && MzycTransit.BAN_LIGHT_SCREEN_OPENER != null) {
+				MzycTransit.BAN_LIGHT_SCREEN_OPENER.apply(pos);
+			}
+			return InteractionResult.sidedSuccess(level.isClientSide);
+		}
 		if (!level.isClientSide) {
-			boolean turningOn = state.getValue(DISPLAY) == Display.OFF;
-			Display target = turningOn ? litPhaseOf(level.getGameTime()) : Display.OFF;
-			level.setBlock(pos, state.setValue(DISPLAY, target), Block.UPDATE_CLIENTS);
+			level.setBlock(pos, state.setValue(DISPLAY, litPhaseOf(level.getGameTime())), Block.UPDATE_CLIENTS);
 			level.playSound(null, pos, SoundEvents.AXE_STRIP, SoundSource.BLOCKS, 1.0F, 1.0F);
 		}
 		return InteractionResult.sidedSuccess(level.isClientSide);

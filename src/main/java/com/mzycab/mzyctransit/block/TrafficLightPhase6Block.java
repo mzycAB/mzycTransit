@@ -1,10 +1,12 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
 import com.mzycab.mzyctransit.phase6.Phase6Lookup;
 import com.mzycab.mzyctransit.phase6.Phase6Sequence;
 import com.mzycab.mzyctransit.phase6.Phase6View;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -15,6 +17,13 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * 红（人行绿灯 + 1 秒缓冲，读秒 21→01）→ 回到常绿。</p>
  */
 public class TrafficLightPhase6Block extends TrafficLightPlanBlock implements Phase6Light {
+
+	/** 仅给 codec 用；实际注册的灯都用下面带参数的那个构造。 */
+	public TrafficLightPhase6Block(BlockBehaviour.Properties properties) {
+		this(properties, TrafficLightPlan.Function.STRAIGHT, TrafficLightPlan.Axis.NS,
+				TrafficLightPlan.StraightStyle.CIRCLE);
+	}
+
 	/** 竖向红绿灯（c3）外壳。 */
 	public TrafficLightPhase6Block(BlockBehaviour.Properties properties, TrafficLightPlan.Function function,
 			TrafficLightPlan.Axis axis, TrafficLightPlan.StraightStyle straightStyle) {

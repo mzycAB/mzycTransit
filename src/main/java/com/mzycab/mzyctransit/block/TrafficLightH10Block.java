@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.block;
 
+import com.mojang.serialization.MapCodec;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
@@ -9,8 +11,8 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * {@link TrafficLightH10PlanBlock}。</p>
  */
 public class TrafficLightH10Block extends TrafficLightC3StaticBlock {
+
 	public TrafficLightH10Block(BlockBehaviour.Properties properties) {
 		super(properties, ModelShapes.TRAFFIC_LIGHT_H10);
 	}
-
 }
