@@ -27,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 相位 6 的客户端镜像：接服务端同步下来的按钮分组表，供渲染与刷子界面查询。
+ * 相位 6 的客户端镜像：接服务端同步下来的按钮分组表，供渲染与时长界面查询。
  *
  * <p>分组数量很少（一般就一两个路口几个按钮），整表同步最省事；客户端只读，不自己算时间，
  * 灯面统一由 {@code Phase6Sequence} 按“触发时刻 + 人行绿灯时长”推出来。</p>
@@ -127,7 +127,7 @@ public final class Phase6ClientData {
 	}
 
 	/**
-	 * 拿着连接器 / 移除器 / 红绿灯刷子时，把“按钮 ↔ 组里每一盏灯”的连线画出来，
+	 * 拿着区间创建器 / 删除器时，把“按钮 ↔ 组里每一盏灯”的连线画出来，
 	 * 和 MTR 区间线一样只是预览，看得见就说明这盏灯确实接在这颗按钮上。
 	 *
 	 * <p>线的颜色跟着那盏灯自己的灯色走（绿 / 黄 / 红 / 灭），绿灯末段的闪烁灭段也一起灭，
@@ -147,14 +147,13 @@ public final class Phase6ClientData {
 		String dimension = minecraft.level.dimension().location().toString();
 		Vec3 camera = context.camera().getPosition();
 		VertexConsumer buffer = context.consumers().getBuffer(RenderType.lines());
-		// 这批线是 LevelRenderer 冲刷 MultiBufferSource 时才提交的，那一刻 RenderSystem 的模型视图矩阵
-		// 已被换回栈底的单位矩阵，相机旋转只能由顶点自带的位姿承担（原版方块描边也是这么画的）。
-		// 所以取世界位姿（= 相机旋转），坐标仍按“世界坐标 - 相机位置”传。
-		PoseStack worldPose = context.matrixStack();
-		if (worldPose == null) {
-			return;
-		}
-		PoseStack.Pose pose = worldPose.last();
+		// 坐标约定和 StopBindingClient 的区间线完全一致：这批顶点是塞进 LevelRenderer 的
+		// MultiBufferSource、等它统一冲刷时才提交的，冲刷那一刻 RenderSystem 的模型视图矩阵
+		// 已经带着相机旋转，所以顶点位姿必须给单位矩阵，坐标按“世界坐标 - 相机位置”传。
+		// context.matrixStack() 在 AFTER_TRANSLUCENT（1.20.4）本身就停在“相机旋转”那一层，
+		// 拿它当顶点位姿等于把相机旋转套了两遍 —— 线就会跟着视角乱飘、越转越偏。
+		PoseStack matrices = new PoseStack();
+		PoseStack.Pose pose = matrices.last();
 		BlockPos playerPos = minecraft.player.blockPosition();
 		float partialTick = context.tickDelta();
 		// 灯色一帧只取一次时间，逐灯再取会白算几十次

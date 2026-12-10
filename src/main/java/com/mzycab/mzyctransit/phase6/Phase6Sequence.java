@@ -27,7 +27,7 @@ public final class Phase6Sequence {
 	public static final int BUFFER_TICKS = 20;
 	/** 人行绿灯默认时长（20 秒）。 */
 	public static final int DEFAULT_PED_GREEN_TICKS = 400;
-	/** 刷子可调的人行绿灯下限（3 秒）：再短就来不及看清绿灯闪完。没有上限。 */
+	/** 时长界面可调的人行绿灯下限（3 秒）：再短就来不及看清绿灯闪完。没有上限。 */
 	public static final int MIN_PED_GREEN_TICKS = 60;
 
 	private Phase6Sequence() {

@@ -13,7 +13,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * MTR「信号连接器 / 信号移除器」在本模组内的复制品（16 色 × 连接器 / 移除器 = 32 个物品）。
+ * 红绿灯区间创建器 / 区间删除器（白色一套，共 2 个物品）。
  *
  * <p><b>为什么是复制品：</b>原版 MTR 的信号连接器点两个区间节点给中间那段轨道染色，但它不认红绿灯；
  * 本模组需要在“点节点 → 点红绿灯 → 点节点 b”时顺手把这盏灯绑到这段区间上。以前的做法是
@@ -28,23 +28,26 @@ import java.util.List;
  * <p><b>为什么用反射而不是直接 new：</b>MTR 的包名随版本变（{@code org.mtr.mod.item} 配
  * {@code ItemSettings}、{@code org.mtr.item} 配 {@code Item.Properties}、老版是 {@code mtr.item}
  * 配 {@code DyeColor}）。直接 import 任意一边，玩家装别的版本就会 {@code NoClassDefFoundError}，
- * 而且是在登记那一刻炸、被上层 catch 住后整组 32 个物品静默消失。所以这里只按类名探测，谁在就用谁。</p>
+ * 而且是在登记那一刻炸、被上层 catch 住后整组物品静默消失。所以这里只按类名探测，谁在就用谁。</p>
  *
- * <p><b>没有 MTR 也一样能用：</b>这 32 件不只是“MTR 区间连接器”。相位 6 的“红绿灯 ↔ 手动按钮”连线
- * （{@code Phase6Server}）、移除器删线、以及手持时画出的连线预览，全部由本模组自己的右键监听
+ * <p><b>没有 MTR 也一样能用：</b>这 2 件不只是“MTR 区间连接器”。相位 6 的“红绿灯 ↔ 手动按钮”连线
+ * （{@code Phase6Server}）、删除器删线、以及手持时画出的连线预览，全部由本模组自己的右键监听
  * （{@code StopBindingClient} / {@code StopBindingServer}）按<b>注册名</b>处理，不碰 MTR 的任何类型；
  * 没装 MTR 时它们仍是完整可用的工具，只有“两下点轨道节点给 MTR 区间染色”做不了
  * （轨道节点本身就是 MTR 的方块）。</p>
  */
 public final class CopiedSignalItems {
-	/** 与原版染料同序：MTR 的 {@code ItemSignalModifier.COLORS} 就是按这个顺序存的 RGB。 */
-	public static final String[] COLORS = {
-			"white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
-			"light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black" };
+	/**
+	 * 只保留白色一套（区间创建器 / 区间删除器），其余 15 色已删除。
+	 * 颜色序号 0 就是原版染料表的白色，MTR 的 {@code ItemSignalModifier.COLORS} 也按这个顺序存 RGB。
+	 */
+	public static final int WHITE = 0;
+	/** 白色在注册名里的后缀。 */
+	public static final String WHITE_ID = "white";
 
-	/** 复制品连接器的注册名前缀（后接颜色名）。 */
+	/** 区间创建器的注册名前缀。 */
 	public static final String CONNECTOR_PREFIX = MzycTransit.MOD_ID + ":signal_connector_";
-	/** 复制品移除器的注册名前缀（后接颜色名）。 */
+	/** 区间删除器的注册名前缀。 */
 	public static final String REMOVER_PREFIX = MzycTransit.MOD_ID + ":signal_remover_";
 
 	/** MTR 1.20 系：{@code org.mtr.mod.item.ItemSignalModifier(boolean, int, ItemSettings)}。 */
@@ -60,17 +63,17 @@ public final class CopiedSignalItems {
 	private CopiedSignalItems() {
 	}
 
-	/** 复制品连接器，按 {@link #COLORS} 顺序。 */
+	/** 区间创建器（白色）。 */
 	public static List<Item> connectors() {
 		return Collections.unmodifiableList(CONNECTORS);
 	}
 
-	/** 复制品移除器，按 {@link #COLORS} 顺序。 */
+	/** 区间删除器（白色）。 */
 	public static List<Item> removers() {
 		return Collections.unmodifiableList(REMOVERS);
 	}
 
-	/** 连接器 + 移除器，注册顺序。 */
+	/** 创建器 + 删除器，注册顺序。 */
 	public static List<Item> all() {
 		List<Item> items = new ArrayList<>(CONNECTORS.size() + REMOVERS.size());
 		items.addAll(CONNECTORS);
@@ -78,7 +81,7 @@ public final class CopiedSignalItems {
 		return items;
 	}
 
-	/** 本模组的连接器/移除器（按注册名判断，不要求 MTR 在场）。 */
+	/** 本模组的区间创建器/删除器（按注册名判断，不要求 MTR 在场）。 */
 	public static boolean isModifier(ItemStack stack) {
 		if (stack.isEmpty()) {
 			return false;
@@ -88,20 +91,18 @@ public final class CopiedSignalItems {
 	}
 
 	/**
-	 * 注册 32 个复制品物品。永远注册：有可用的 MTR 物品类就用它，否则用本模组自己的工具物品顶上；
-	 * 单个颜色创建失败也只退化成同 id 的本模组工具，不会让整组（或整个模组）起不来。
+	 * 注册白色一套：区间创建器 + 区间删除器。永远注册：有可用的 MTR 物品类就用它，
+	 * 否则用本模组自己的工具物品顶上；创建失败也只退化成同 id 的本模组工具，不会让模组起不来。
 	 */
 	public static void register() {
 		int flavour = detectFlavour();
-		for (int i = 0; i < COLORS.length; i++) {
-			Item connector = create(flavour, true, i);
-			Item remover = create(flavour, false, i);
-			Registry.register(BuiltInRegistries.ITEM, id("signal_connector_" + COLORS[i]), connector);
-			Registry.register(BuiltInRegistries.ITEM, id("signal_remover_" + COLORS[i]), remover);
-			CONNECTORS.add(connector);
-			REMOVERS.add(remover);
-		}
-		MzycTransit.LOGGER.info("已注册信号连接器/移除器复制品 " + CONNECTORS.size() + " + " + REMOVERS.size()
+		Item connector = create(flavour, true, WHITE);
+		Item remover = create(flavour, false, WHITE);
+		Registry.register(BuiltInRegistries.ITEM, id("signal_connector_" + WHITE_ID), connector);
+		Registry.register(BuiltInRegistries.ITEM, id("signal_remover_" + WHITE_ID), remover);
+		CONNECTORS.add(connector);
+		REMOVERS.add(remover);
+		MzycTransit.LOGGER.info("已注册红绿灯区间创建器/删除器 " + CONNECTORS.size() + " + " + REMOVERS.size()
 				+ " 个（" + (flavour == 0 ? "无可用 MTR 物品类，按本模组工具登记（可连手动红绿灯/按钮）" : "MTR 物品类 " + flavour) + "）");
 	}
 
@@ -135,8 +136,8 @@ public final class CopiedSignalItems {
 		try {
 			item = createMtrItem(flavour, connector, slot);
 		} catch (Throwable thrown) {
-			MzycTransit.LOGGER.error("创建" + (connector ? "连接器" : "移除器") + "复制品失败（" + COLORS[slot]
-					+ "），该颜色改用本模组工具", thrown);
+			MzycTransit.LOGGER.error("创建" + (connector ? "红绿灯区间创建器" : "红绿灯区间删除器")
+					+ "失败（白色），改用本模组工具", thrown);
 		}
 		return item != null ? item : new Item(new Item.Properties().stacksTo(1));
 	}

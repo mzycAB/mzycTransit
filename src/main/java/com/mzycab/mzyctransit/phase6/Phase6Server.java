@@ -53,8 +53,9 @@ import java.util.UUID;
  * {@link Phase6Sequence} 按“触发时刻 + 人行绿灯时长”算出来，服务端不需要每 tick 改方块状态，
  * 客户端也不必逐 tick 收包。</p>
  *
- * <p><b>时长：</b>用红绿灯刷子右键这一组里的任意一盏相位 6 灯，改的就是这一组的人行绿灯时长，
- * 所以同组的所有灯一起生效。</p>
+ * <p><b>时长：</b>用红绿灯刷子右键这一组的手动按钮，或这一组里的任意一盏相位 6 灯，改的就是
+ * 这一组的人行绿灯时长，所以同组的所有灯一起生效；别的组即使也连了这盏灯，一概不动。
+ * 刷子点按钮不会把按钮按下去。</p>
  */
 public final class Phase6Server {
 	public static final ResourceLocation SYNC_CHANNEL = new ResourceLocation(MzycTransit.MOD_ID, "phase6_sync");
@@ -136,7 +137,7 @@ public final class Phase6Server {
 		// 按下按钮 = 组里那颗按钮的“按下”状态出现上升沿，逐 tick 看一次状态。
 		// 这样不管是谁按的（手、箭、红石）都算触发，也不依赖右键事件是否被别的模组吃掉。
 		ServerTickEvents.END_SERVER_TICK.register(Phase6Server::pollButtons);
-		// 拿着连接器/移除器/红绿灯刷子点本模组的手动按钮是在“连线/调时间”，不能把按钮真的按下去。
+		// 拿着连接器/移除器/红绿灯刷子点本模组的手动按钮是在“连线/删线/调时长”，不能把按钮真的按下去。
 		// 原版按钮不在这里拦：工具点原版按钮就当成普通右键，按钮照常按下。
 		UseBlockCallback.EVENT.register((player, level, hand, hitResult) -> {
 			BlockState state = level.getBlockState(hitResult.getBlockPos());
@@ -162,7 +163,7 @@ public final class Phase6Server {
 				}
 				return InteractionResult.PASS;
 			}
-			// 服务端：两样工具都不让按钮真的按下去
+			// 服务端：这几种工具都不让按钮真的按下去
 			return InteractionResult.SUCCESS;
 		});
 	}
@@ -298,10 +299,12 @@ public final class Phase6Server {
 	}
 
 	/**
-	 * 用红绿灯刷子改这一组的人行绿灯时长（tick）。
+	 * 用红绿灯刷子改某一组的人行绿灯时长（tick）。
 	 *
-	 * <p>一盏灯可以接在多颗按钮上：点灯改时长时，把它所在的每一组一起改成同一个值，
-	 * 这样几颗按钮按出来的人行绿灯一样长；点按钮则只改那颗按钮自己那组。</p>
+	 * <p>界面报上来的永远是“这一组的按钮位置”：刷子点按钮就是按钮本身，点灯则客户端先换算成
+	 * 它所在那一组的按钮。所以只有这一组一起改；同一盏灯如果还被别的组连过，那些组不动。</p>
+	 *
+	 * <p>万一传的是灯的位置（旧客户端等），仍把它所在的每一组一起改，保持旧行为。</p>
 	 */
 	public static void setPedGreen(Level level, BlockPos pos, int ticks, boolean allowed) {
 		if (!allowed || level == null || pos == null) {

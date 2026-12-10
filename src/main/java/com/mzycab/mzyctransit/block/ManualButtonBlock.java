@@ -40,7 +40,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  *
  * <p><b>按下与回弹：</b>{@code PRESSED} 状态驱动模型切换，20 tick 后自动回弹，与原版石头按钮一致。
  * 拿着本模组的连接器 / 移除器 / 红绿灯刷子点按钮时<b>不按</b>，这几种工具要自己处理连线、删线、
- * 改人行绿灯时长。</p>
+ * 以及用刷子打开人行绿灯时长界面。</p>
  */
 public class ManualButtonBlock extends DirectionalModelBlock implements ManualButton {
 	public static final MapCodec<ManualButtonBlock> CODEC = simpleCodec(ManualButtonBlock::new);
@@ -113,10 +113,12 @@ public class ManualButtonBlock extends DirectionalModelBlock implements ManualBu
 	@Override
 	public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand,
 			BlockHitResult hit) {
-		if (isPhase6Tool(player.getItemInHand(hand))) {
+		ItemStack stack = player.getItemInHand(hand);
+		if (isPhase6Tool(stack)) {
 			// 连接器 / 移除器 / 红绿灯刷子：这一下是连线、删线或改时长，绝不能把按钮按下去
 			return InteractionResult.PASS;
 		}
+		// 其余情况（包括石斧）都是普通触发按钮：按下去、20 tick 后回弹。
 		if (state.getValue(PRESSED)) {
 			return InteractionResult.CONSUME;
 		}
