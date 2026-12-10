@@ -41,6 +41,8 @@ public class UniversalLightScreen extends Screen {
 	/** 精简界面：四个大一些的选项排成一行，图标按 1:1 像素绘制。 */
 	private static final int COMPACT_TILE = 26;
 	private static final int COMPACT_GAP = 14;
+	/** 常亮灯页三行格子之间的间隔。 */
+	private static final int STATIC_GAP = 10;
 	private static final int NAV_WIDTH = 20;
 	private static final int NAV_HEIGHT = 18;
 	private static final int BUTTON_HEIGHT = 18;
@@ -278,11 +280,11 @@ public class UniversalLightScreen extends Screen {
 		} else if (pedestrianMode()) {
 			// 人行红绿灯只有直行一个选项（相位 6 的按钮虽然照旧是圆圈，但仍按相位 6 发请求）
 			this.compactTiles.add(new Tile((this.width - COMPACT_TILE) / 2, top,
-					compactPreset, group, TrafficLightPlan.Function.STRAIGHT, -1));
+					compactPreset, group, TrafficLightPlan.Function.STRAIGHT, -1, COMPACT_TILE));
 		} else {
 			for (int i = 0; i < order.length; i++) {
 				this.compactTiles.add(new Tile(left + i * (COMPACT_TILE + COMPACT_GAP), top,
-						compactPreset, group, order[i], -1));
+						compactPreset, group, order[i], -1, COMPACT_TILE));
 			}
 		}
 
@@ -304,21 +306,22 @@ public class UniversalLightScreen extends Screen {
 
 	/** 常亮灯页：与相位页同样的四列（掉头 / 左转 / 直行 / 右转），行是颜色。 */
 	private void buildStaticGrid(int group, TrafficLightPlan.Function[] order) {
-		// 行人灯只有直行，也没有黄灯：一列、上红下绿
+		// 行人灯只有直行，也没有黄灯：一列、上红下绿，格子大小与其它页一致
 		boolean pedestrian = pedestrianMode();
 		TrafficLightPlan.Function[] functions = pedestrian
 				? new TrafficLightPlan.Function[] { TrafficLightPlan.Function.STRAIGHT }
 				: order;
 		int[] colors = pedestrian ? new int[] { 0, 2 } : new int[] { 0, 1, 2 };
-		int gap = 10;
-		int totalWidth = COMPACT_TILE * functions.length + gap * (functions.length - 1);
-		int totalHeight = COMPACT_TILE * colors.length + gap * (colors.length - 1);
+		int tile = COMPACT_TILE;
+		int gap = STATIC_GAP;
+		int totalWidth = tile * functions.length + gap * (functions.length - 1);
+		int totalHeight = tile * colors.length + gap * (colors.length - 1);
 		int left = (this.width - totalWidth) / 2;
 		int top = (this.height - totalHeight) / 2;
 		for (int row = 0; row < colors.length; row++) {
 			for (int column = 0; column < functions.length; column++) {
-				this.compactTiles.add(new Tile(left + column * (COMPACT_TILE + gap),
-						top + row * (COMPACT_TILE + gap), compactPreset, group, functions[column], colors[row]));
+				this.compactTiles.add(new Tile(left + column * (tile + gap),
+						top + row * (tile + gap), compactPreset, group, functions[column], colors[row], tile));
 			}
 		}
 	}
@@ -334,7 +337,7 @@ public class UniversalLightScreen extends Screen {
 			this.needsRebuild = false;
 			rebuildLayout();
 		}
-		// 1.20.1 的 Screen#render 不会自动画背景（1.20.4 才会），不手动补一层的话整个界面是透明的。
+		// 1.20.1 的 Screen#render 不会自动画背景（1.20.4 才会），不手动补一层整个界面是透明的
 		this.renderBackground(graphics);
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawCenteredString(this.font, this.title, this.width / 2, 6, 0xFFFFFFFF);
@@ -399,17 +402,17 @@ public class UniversalLightScreen extends Screen {
 		graphics.drawCenteredString(this.font, pageLabel(), this.width / 2, top - 16, 0xFFFFFFFF);
 
 		for (Tile tile : this.compactTiles) {
-			outline(graphics, tile.x(), tile.y(), COMPACT_TILE, COMPACT_TILE, TILE_FRAME);
-			boolean hover = tile.contains(mouseX, mouseY, COMPACT_TILE);
+			outline(graphics, tile.x(), tile.y(), tile.size(), tile.size(), TILE_FRAME);
+			boolean hover = tile.contains(mouseX, mouseY);
 			if (hover) {
 				graphics.fill(tile.x() + 1, tile.y() + 1,
-						tile.x() + COMPACT_TILE - 1, tile.y() + COMPACT_TILE - 1, TILE_HOVER);
+						tile.x() + tile.size() - 1, tile.y() + tile.size() - 1, TILE_HOVER);
 				hovered = tile;
 			}
 			String[] sprite = tileSprite(tile);
 			drawSprite(graphics, sprite,
-					tile.x() + (COMPACT_TILE - sprite[0].length()) / 2,
-					tile.y() + (COMPACT_TILE - sprite.length) / 2,
+					tile.x() + (tile.size() - sprite[0].length()) / 2,
+					tile.y() + (tile.size() - sprite.length) / 2,
 					1, tile.isStatic() ? STATIC_ROW_COLOURS[tile.color()] : ARROW_COLOUR);
 		}
 		return hovered;
@@ -465,7 +468,8 @@ public class UniversalLightScreen extends Screen {
 	/** 直行按当前样式画圆环 / 箭头 / 竖条，其余功能用各自的像素箭头。 */
 	private String[] tileSprite(Tile tile) {
 		if (pedestrianMode()) {
-			// 人行灯无论选了哪种样式，按钮上都是圆圈
+			// 人行灯一律画圆圈（相位页和常亮灯页都是）：人形图案 25 行，26 像素的格子里留不出
+			// 余量，按 1:1 不缩放就只能顶到边框；红 / 绿靠格子的颜色区分
 			return RING_COMPACT;
 		}
 		if (tile.function() == TrafficLightPlan.Function.STRAIGHT) {
@@ -524,7 +528,7 @@ public class UniversalLightScreen extends Screen {
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		if (button == 0) {
 			for (Tile tile : this.compactTiles) {
-				if (tile.contains(mouseX, mouseY, COMPACT_TILE)) {
+				if (tile.contains(mouseX, mouseY)) {
 					sendSelection(tile);
 					onClose();
 					return true;
@@ -595,14 +599,16 @@ public class UniversalLightScreen extends Screen {
 		return rotated;
 	}
 
-	private record Tile(int x, int y, int preset, int group, TrafficLightPlan.Function function, int color) {
+	private record Tile(int x, int y, int preset, int group, TrafficLightPlan.Function function, int color,
+			int size) {
 		/** 这一格是不是常亮灯（第 7 页）：是的话 color 有值。 */
 		boolean isStatic() {
 			return this.color >= 0;
 		}
 
-		boolean contains(double mouseX, double mouseY, int size) {
-			return mouseX >= this.x && mouseX < this.x + size && mouseY >= this.y && mouseY < this.y + size;
+		boolean contains(double mouseX, double mouseY) {
+			return mouseX >= this.x && mouseX < this.x + this.size
+					&& mouseY >= this.y && mouseY < this.y + this.size;
 		}
 	}
 }

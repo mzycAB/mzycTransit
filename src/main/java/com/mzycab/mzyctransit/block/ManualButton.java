@@ -10,7 +10,7 @@ import net.minecraft.world.level.block.state.properties.BooleanProperty;
  * 外形和手感都不适合人行横道；这里换成带圆柱钮的三款模型（贴墙 / 粗杆 / 细杆），按下与回弹
  * 由 {@code PRESSED} 布尔状态驱动，时长取原版石头按钮的 20 tick。</p>
  *
- * <p><b>只有带这个标记的方块能和相位 6 的灯配对</b>：区间创建/删除器、红绿灯刷子点按钮时认的是
+ * <p><b>只有带这个标记的方块能和相位 6 的灯配对</b>：区间创建/删除器点按钮时认的是
  * 这个接口，原版按钮不再参与相位 6 的任何联动。</p>
  */
 public interface ManualButton {

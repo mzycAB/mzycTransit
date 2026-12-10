@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "mzyctransit:block/right_turn_control_wide_glow"
+    },
+    "facing=east": {
+      "model": "mzyctransit:block/right_turn_control_wide_glow",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "mzyctransit:block/right_turn_control_wide_glow",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "mzyctransit:block/right_turn_control_wide_glow",
+      "y": 270
+    }
+  }
+}

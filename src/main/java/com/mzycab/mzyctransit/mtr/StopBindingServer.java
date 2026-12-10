@@ -169,11 +169,6 @@ public final class StopBindingServer {
 				});
 	}
 
-	/** 列表里的绑定（只读快照）。 */
-	public static List<StopLink> links() {
-		return LINKS;
-	}
-
 	private static void onClick(ServerPlayer player, byte kind, BlockPos pos,
 			net.minecraft.world.InteractionHand hand) {
 		UUID id = player.getUUID();

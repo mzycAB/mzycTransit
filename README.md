@@ -6,7 +6,7 @@
 | --- | --- |
 | 模组 ID | `mzyctransit` |
 | 显示名称 | mzycTransit |
-| 当前版本 | 1.26.1201 |
+| 当前版本 | 1.29.1201 |
 | Minecraft | 1.20.1 |
 | 运行环境 | Fabric Loader ≥ 0.15.0、Fabric API |
 | 可选依赖 | Minecraft Transit Railway（MTR）4.x，用于闭塞区间联动 |
@@ -17,10 +17,10 @@
 ## 安装
 
 1. 安装 Fabric Loader 0.15.0 或更高版本，并将 Fabric API 放入 `mods`。
-2. 将 `mzycTransit-1.26.1201.jar` 放入 `mods`。本模组为客户端与服务端通用模组，单人游戏与专用服务器均可使用。
+2. 将 `mzycTransit-1.29.1201.jar` 放入 `mods`。本模组为客户端与服务端通用模组，单人游戏与专用服务器均可使用。
 3. 如需使用红绿灯区间联动功能，另行安装 MTR（本模组编译期依赖 MTR 4.0.5，运行时需由玩家自行安装，不随本模组分发）。
 
-未安装 MTR 时，模组其余功能均可正常使用，仅 32 个「红绿灯信号连接器 / 信号移除器」不注册。
+未安装 MTR 时，模组其余功能均可正常使用，仅「红绿灯区间创建器 / 区间删除器」两件物品不注册。
 
 ## 内容一览
 
@@ -228,4 +228,4 @@ cd mzycTransit-1.20.1
 
 构建脚本使用的 Loom 1.19 要求用 JDK 25 运行 Gradle；编译产出的模组字节码仍为 Java 17，可运行在任意 1.20.1 + Java 17 客户端上。
 
-产物：`build/libs/mzycTransit-1.26.1201.jar`。
+产物：`build/libs/mzycTransit-1.29.1201.jar`。
