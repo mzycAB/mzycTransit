@@ -220,7 +220,10 @@ public class BanLightScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == 0) {
+		// 26.3 的鼠标键不沿用 1.20.x 的 GLFW 0/1/2：左键是 1、中键 2、右键 3
+		// （原版 AbstractWidget#isValidClickButton 判的就是 buttonInfo.button() == 1）。
+		// 这里以前写成 == 0，左键永远进不来，按钮看着有、点着没反应。
+		if (event.button() == 1) {
 			for (Tile tile : this.tiles) {
 				if (tile.contains(event.x(), event.y())) {
 					this.mask ^= tile.spec.bit;
