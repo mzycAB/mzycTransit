@@ -4,8 +4,10 @@ import com.mzycab.mzyctransit.MzycTransit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
-import net.minecraft.world.level.block.Block;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
@@ -38,9 +40,14 @@ public class RightTurnControlSignBlockEntity extends BlockEntity {
 		}
 		this.banned = banned;
 		this.setChanged();
-		if (this.level != null) {
-			this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(),
-					Block.UPDATE_CLIENTS);
+		// 26.3 的 ServerLevel.sendBlockUpdated 在“碰撞形状没变”时会直接 return
+		// （javap：Shapes.joinIsNotEmpty(...NOT_SAME) 为假就返回），方块状态没动就一个包也发不出去。
+		// 所以和灯面一样：只发方块实体数据，直接给同维度所有玩家，不依赖 sendBlockUpdated。
+		if (this.level instanceof ServerLevel serverLevel) {
+			Packet<?> packet = ClientboundBlockEntityDataPacket.create(this);
+			for (ServerPlayer player : serverLevel.players()) {
+				player.connection.send(packet);
+			}
 		}
 	}
 
