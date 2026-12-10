@@ -5,8 +5,10 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraftforge.client.IBlockRenderProperties;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -47,10 +49,39 @@ public abstract class DirectionalModelBlock extends HorizontalDirectionalBlock {
 	/** 索引：Direction.Plane.HORIZONTAL 的 get2DDataValue()（SOUTH=0, WEST=1, NORTH=2, EAST=3） */
 	private final VoxelShape[] shapes;
 
+	/** 客户端渲染属性（只用来接管破坏碎屑），懒建一次；服务端从来不问这个口子。 */
+	private Object renderProperties;
+
 	protected DirectionalModelBlock(Properties properties, double[][] boxes) {
 		super(properties);
 		this.registerDefaultState(this.stateDefinition.any().setValue(FACING, Direction.NORTH));
 		this.shapes = shapesFor(boxes);
+	}
+
+	/**
+	 * 关掉原版的破坏碎屑，碎屑统一由 {@link #onRemove} 撒的那一小把（{@link #BREAK_PARTICLE_COUNT} 个）负责。
+	 *
+	 * <p><b>为什么 1.18.2 要单独处理：</b>1.20.x 有 {@code Properties#noTerrainParticles()} 这个开关，
+	 * 1.18.2 的 {@code BlockBehaviour.Properties} 里没有（那是 1.19.3 才加的）。但 Forge 在
+	 * {@code ParticleEngine#destroy} 一开始就插了个口子：先问 {@code IBlockRenderProperties#addDestroyEffects}，
+	 * 返回 {@code true} 就整段跳过。原版那段是「按碰撞箱的每个 box 撒，每轴至少 2 个」，
+	 * 灯头这类模型有几十个 box，一次破坏会喷出几百个粒子——正是玩家看到的“大量破坏粒子”。
+	 * 返回 {@code true} 之后只剩我们自己那 16 个，与其余版本表现一致。</p>
+	 *
+	 * <p>默认实现（{@code IBlockRenderProperties.DUMMY}）的另外两个方法（{@code addHitEffects}、
+	 * {@code getFogColor}）都是接口默认行为，这里不覆盖就等于原版，不影响别的渲染。</p>
+	 */
+	@Override
+	public Object getRenderPropertiesInternal() {
+		if (this.renderProperties == null) {
+			this.renderProperties = new IBlockRenderProperties() {
+				@Override
+				public boolean addDestroyEffects(BlockState state, Level level, BlockPos pos, ParticleEngine engine) {
+					return true;
+				}
+			};
+		}
+		return this.renderProperties;
 	}
 
 	/**
