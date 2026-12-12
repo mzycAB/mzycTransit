@@ -3,6 +3,7 @@ package com.mzycab.mzyctransit.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mzycab.mzyctransit.MzycTransit;
+import com.mzycab.mzyctransit.mtr.SlabNodeSupport;
 import com.mzycab.mzyctransit.block.Display;
 import com.mzycab.mzyctransit.block.GreenFlash;
 import com.mzycab.mzyctransit.block.TrafficLightC3Block;
@@ -28,7 +29,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -47,6 +50,8 @@ public final class StopBindingClient {
 	private static final List<Section> sections = new ArrayList<>();
 	/** 区间折线缓存：key = A ⊕ rot(B)。 */
 	private static final ConcurrentHashMap<Long, float[]> polylines = new ConcurrentHashMap<>();
+	/** 区间线颜色只有连接器色板中的少数固定值，解码一次后复用，避免每帧重复分配数组。 */
+	private static final Map<Integer, float[]> lineColors = new HashMap<>();
 
 	/** {@link #offsetLine} 的横移结果缓冲（渲染线程专用，按需扩容）。 */
 	private static float[] shiftedPoints = new float[0];
@@ -85,10 +90,31 @@ public final class StopBindingClient {
 		}
 	}
 
+	/**
+	 * 两次整表同步是否还描述同一组轨道端点。
+	 *
+	 * <p>相位同步会重发整份绑定表，但轨道几何没有因此变化；此时必须保留折线缓存，
+	 * 否则每次灯色变化都会在下一帧重新扫描并采样全部 MTR 轨道。</p>
+	 */
+	private static boolean sameRails(List<Section> before, List<Section> after) {
+		if (before.size() != after.size()) {
+			return false;
+		}
+		for (int i = 0; i < before.size(); i++) {
+			Section oldSection = before.get(i);
+			Section newSection = after.get(i);
+			if (!oldSection.nodeA().equals(newSection.nodeA())
+					|| !oldSection.nodeB().equals(newSection.nodeB())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	public static void init() {
 		ClientPlayNetworking.registerGlobalReceiver(StopBindingServer.SYNC_CHANNEL,
 				(payload, context) -> {
-					net.minecraft.network.FriendlyByteBuf buf = payload.buf();
+					FriendlyByteBuf buf = payload.buf();
 					int count = buf.readVarInt();
 					List<Section> received = new ArrayList<>(count);
 					for (int i = 0; i < count; i++) {
@@ -109,15 +135,20 @@ public final class StopBindingClient {
 						received.add(new Section(a, b, color, phase, lightsA, lightsB));
 					}
 					context.client().execute(() -> {
+						// 相位变化只需要更新 Section.phase；轨道端点没变时保留折线缓存。
+						// 只有新区间、删区间或端点改道才重采样，避免灯色一跳就整批重建几何。
+						boolean railsChanged = !sameRails(sections, received);
 						sections.clear();
 						sections.addAll(received);
-						polylines.clear();
+						if (railsChanged) {
+							polylines.clear();
+						}
 					});
 				});
 
 		ClientPlayNetworking.registerGlobalReceiver(StopBindingServer.PENDING_CHANNEL,
 				(payload, context) -> {
-					net.minecraft.network.FriendlyByteBuf buf = payload.buf();
+					FriendlyByteBuf buf = payload.buf();
 					BlockPos a = buf.readBoolean() ? buf.readBlockPos() : null;
 					BlockPos light = buf.readBoolean() ? buf.readBlockPos() : null;
 					BlockPos b = buf.readBoolean() ? buf.readBlockPos() : null;
@@ -136,6 +167,9 @@ public final class StopBindingClient {
 					pendingLight = null;
 					pendingB = null;
 					pendingColor = 0;
+					sections.clear();
+					polylines.clear();
+					shiftedPoints = new float[0];
 				});
 
 		UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
@@ -224,6 +258,20 @@ public final class StopBindingClient {
 	}
 
 	/**
+	 * 手上拿着“轨道相关物品”时才画区间线（连接器、移除器、刷子、信号灯、站台方块…），
+	 * 空手就整条隐藏。
+	 *
+	 * <p>判定和 MTR 显示轨道细节一致；避让线也用这一条，两个系统一起显示 / 一起隐藏。</p>
+	 */
+	public static boolean showsSectionLines() {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.player == null) {
+			return false;
+		}
+		return showsRails(minecraft.player.getMainHandItem()) || showsRails(minecraft.player.getOffhandItem());
+	}
+
+	/**
 	 * 是不是“连线用的工具”。只按注册名判断：复制品是 MTR 的 {@code ItemSignalModifier}，
 	 * 继承链不一定对得上 {@code ItemNodeModifierBase}，靠类名判断会漏掉（线就画不出来）。
 	 */
@@ -241,7 +289,17 @@ public final class StopBindingClient {
 	/** MTR 的轨道节点方块（注册名 {@code mtr:rail}）。 */
 	private static boolean isRailNode(BlockState state) {
 		String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-		return id.equals("mtr:rail") || id.equals("mtr:rail_node");
+		return id.equals("mtr:rail") || id.equals("mtr:rail_node") || SlabNodeSupport.isSlabNodeId(id);
+	}
+
+	/** 
+	 * 节点在世界里的高度（方块中心）：普通节点 y+0.5，压在半砖上的半砖节点再下沉 0.5 格。
+	 *
+	 * <p>MBM（mzycBetterMTR）只改 MTR 的 RailMath#getPositionY，本模组自己画的线不经过那里，
+	 * 所以这里单独补上，灯到节点的连线才不会飘在轨道上方半格。</p>
+	 */
+	private static float nodeCenterY(BlockPos node) {
+		return node.getY() + 0.5F + SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, node);
 	}
 
 	/** 本模组的红绿灯方块（相位灯 + 静态展示灯；人行灯不参与列车区间，相位 6 的人行灯除外）。 */
@@ -279,20 +337,24 @@ public final class StopBindingClient {
 		// 本模组自己的连接器/移除器先按注册名认：它们可能是 MTR 的类，也可能是不装 MTR 时
 		// 本模组自己的工具物品 —— 后者既不继承 MTR、Block.byItem 又只是空气，靠类名认不出来，线就画不出来。
 		final String ownId = itemId(item);
+		// 隔壁 MBM 的半砖节点物品：它同样是轨道节点，按注册名直接放行
+		if (SlabNodeSupport.isSlabNodeId(ownId)) {
+			return true;
+		}
 		if (ownId.startsWith(CopiedSignalItems.CONNECTOR_PREFIX)
 				|| ownId.startsWith(CopiedSignalItems.REMOVER_PREFIX)) {
 			return true;
 		}
 		try {
-			if (inherits(item.getClass(), "org.mtr.item.ItemNodeModifierBase")
-					|| inherits(item.getClass(), "org.mtr.item.ItemBrush")) {
+			if (inherits(item.getClass(), "org.mtr.mod.item.ItemNodeModifierBase")
+					|| inherits(item.getClass(), "org.mtr.mod.item.ItemBrush")) {
 				return true;
 			}
 			Class<?> block = net.minecraft.world.level.block.Block.byItem(item).getClass();
-			return inherits(block, "org.mtr.block.BlockSignalLightBase")
-					|| inherits(block, "org.mtr.block.BlockSignalSemaphoreBase")
-					|| inherits(block, "org.mtr.block.BlockNode")
-					|| inherits(block, "org.mtr.block.PlatformHelper");
+			return inherits(block, "org.mtr.mod.block.BlockSignalLightBase")
+					|| inherits(block, "org.mtr.mod.block.BlockSignalSemaphoreBase")
+					|| inherits(block, "org.mtr.mod.block.BlockNode")
+					|| inherits(block, "org.mtr.mod.block.PlatformHelper");
 		} catch (Throwable ignored) {
 			return ownId.equals("mtr:rail") || ownId.equals("mtr:rail_remover") || ownId.equals("mtr:brush")
 					|| ownId.startsWith("mtr:rail_connector") || ownId.startsWith("mtr:signal_")
@@ -335,8 +397,7 @@ public final class StopBindingClient {
 		buf.writeByte(kind);
 		buf.writeBlockPos(pos);
 		buf.writeByte(hand == net.minecraft.world.InteractionHand.OFF_HAND ? 1 : 0);
-		ClientPlayNetworking.send(
-				com.mzycab.mzyctransit.net.RawPayload.of(StopBindingServer.CLICK_CHANNEL, buf));
+		ClientPlayNetworking.send(com.mzycab.mzyctransit.net.RawPayload.of(StopBindingServer.CLICK_CHANNEL, buf));
 	}
 
 	// ---------------------------------------------------------------- MTR 轨道访问（全部兜底）
@@ -361,8 +422,12 @@ public final class StopBindingClient {
 		}
 		if (built == null || built.length < 6) {
 			built = new float[] {
-					section.nodeA().getX() + 0.5F, section.nodeA().getY() + 0.62F, section.nodeA().getZ() + 0.5F,
-					section.nodeB().getX() + 0.5F, section.nodeB().getY() + 0.62F, section.nodeB().getZ() + 0.5F };
+					section.nodeA().getX() + 0.5F, section.nodeA().getY() + 0.62F
+							+ SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, section.nodeA()),
+					section.nodeA().getZ() + 0.5F,
+					section.nodeB().getX() + 0.5F, section.nodeB().getY() + 0.62F
+							+ SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, section.nodeB()),
+					section.nodeB().getZ() + 0.5F };
 		}
 		polylines.put(key, built);
 		return built;
@@ -393,7 +458,7 @@ public final class StopBindingClient {
 		if (minecraft.player == null || minecraft.level == null) {
 			return;
 		}
-		if (!showsRails(minecraft.player.getMainHandItem()) && !showsRails(minecraft.player.getOffhandItem())) {
+		if (!showsSectionLines()) {
 			return;
 		}
 		if (sections.isEmpty() && pendingLight == null) {
@@ -481,8 +546,10 @@ public final class StopBindingClient {
 		}
 		if (built == null || built.length < 6) {
 			built = new float[] {
-					a.getX() + 0.5F, a.getY() + 0.62F, a.getZ() + 0.5F,
-					b.getX() + 0.5F, b.getY() + 0.62F, b.getZ() + 0.5F };
+					a.getX() + 0.5F, a.getY() + 0.62F + SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, a),
+					a.getZ() + 0.5F,
+					b.getX() + 0.5F, b.getY() + 0.62F + SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, b),
+					b.getZ() + 0.5F };
 		}
 		polylines.put(cacheKey, built);
 		return built;
@@ -500,8 +567,7 @@ public final class StopBindingClient {
 		connectorLine(buffer, pose, camera, from, to, rgb);
 	}
 
-	/** 这个位置还是不是本模组的红绿灯（区块没加载就不画）。 */
-	private static boolean stillLight(net.minecraft.world.level.Level level, BlockPos pos) {
+	/** 这个位置还是不是本模组的红绿灯（区块没加载就不画）。 */	private static boolean stillLight(net.minecraft.world.level.Level level, BlockPos pos) {
 		return level.isLoaded(pos) && isLight(level.getBlockState(pos));
 	}
 
@@ -598,8 +664,12 @@ public final class StopBindingClient {
 		return anyGreen;
 	}
 
-	/** 阻塞区间颜色（信号连接器的染色）；未知时用中性灰。 */
+	/** 阻塞区间颜色（信号连接器的染色）；未知时用中性灰。相同颜色只创建一次数组。 */
 	private static float[] rgbOf(int color) {
+		return lineColors.computeIfAbsent(color, StopBindingClient::decodeRgb);
+	}
+
+	private static float[] decodeRgb(int color) {
 		if (color == 0) {
 			return new float[] { 0.72F, 0.74F, 0.78F };
 		}
@@ -657,7 +727,7 @@ public final class StopBindingClient {
 			BlockPos node, float[] rgb) {
 		line(buffer, pose, camera, rgb[0], rgb[1], rgb[2], 0.8F,
 				light.getX() + 0.5F, light.getY() + 0.5F, light.getZ() + 0.5F,
-				node.getX() + 0.5F, node.getY() + 0.5F, node.getZ() + 0.5F);
+				node.getX() + 0.5F, nodeCenterY(node), node.getZ() + 0.5F);
 	}
 
 	private static void line(VertexConsumer buffer, PoseStack.Pose pose, Vec3 camera, float r, float g, float b,

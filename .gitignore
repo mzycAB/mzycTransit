@@ -84,3 +84,13 @@ local.properties
 .gradle-cache/
 .kotlin/
 .gradle-user-home/
+
+# 其他 IDE / 编辑器的本地状态（不进仓库）
+.nb-gradle/
+.vs/
+.fleet/
+*.iml.bak
+
+# python 虚拟环境（tools 下的辅助脚本用）
+venv/
+.venv/

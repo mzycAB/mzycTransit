@@ -16,6 +16,7 @@ import com.mzycab.mzyctransit.block.TrafficLightR2PlanBlock;
 import com.mzycab.mzyctransit.traffic.CustomPhaseData;
 import com.mzycab.mzyctransit.traffic.CustomPhaseJunction;
 import com.mzycab.mzyctransit.net.RawPayload;
+import com.mzycab.mzyctransit.mtr.SlabNodeSupport;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
@@ -153,6 +154,7 @@ public final class StopBindingServer {
 			server = null;
 			LINKS.clear();
 			PENDING.clear();
+			LAST_CLICK.clear();
 			LEVELS.clear();
 			LIGHT_SNAPSHOTS.clear();
 			snapshotsDirty = false;
@@ -160,7 +162,11 @@ public final class StopBindingServer {
 		});
 		ServerTickEvents.END_SERVER_TICK.register(srv -> tick(srv, true));
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, joined) -> sendAll(handler.getPlayer()));
-		ServerPlayConnectionEvents.DISCONNECT.register((handler, left) -> PENDING.remove(handler.getPlayer().getUUID()));
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, left) -> {
+			UUID playerId = handler.getPlayer().getUUID();
+			PENDING.remove(playerId);
+			LAST_CLICK.remove(playerId);
+		});
 
 		RawPayload.registerC2S(CLICK_CHANNEL);
 		RawPayload.registerS2C(SYNC_CHANNEL);
@@ -309,7 +315,7 @@ public final class StopBindingServer {
 	/** MTR 的区间节点方块（注册名 {@code mtr:rail}）：只有点在这种方块上才算区间的端点。 */
 	private static boolean isRailNode(BlockState state) {
 		String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-		return id.equals("mtr:rail") || id.equals("mtr:rail_node");
+		return id.equals("mtr:rail") || id.equals("mtr:rail_node") || SlabNodeSupport.isSlabNodeId(id);
 	}
 
 	/** 删除器手上的配对状态就存在这份物品自己的 NBT 里，跟 MTR 一样：扔了物品，配对自然没了。 */

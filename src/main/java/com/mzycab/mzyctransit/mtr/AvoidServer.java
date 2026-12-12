@@ -5,20 +5,20 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mzycab.mzyctransit.MzycTransit;
+import com.mzycab.mzyctransit.net.RawPayload;
 import com.mzycab.mzyctransit.traffic.CustomPhaseData;
 import com.mzycab.mzyctransit.traffic.CustomPhaseJunction;
+import com.mzycab.mzyctransit.mtr.SlabNodeSupport;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.PacketSender;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import com.mzycab.mzyctransit.net.RawPayload;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
@@ -70,13 +70,6 @@ public final class AvoidServer {
 	/** 区间里的车多久没有任何观察就当作已经离开（模拟线程断了、车被删了）。 */
 	private static final long INSIDE_TIMEOUT_MILLIS = 4_000L;
 	/**
-	 * 绿灯最短时长：两列车之间能空出来的绿灯**不足 10 秒**时，干脆不放绿灯，
-	 * 一直保持红灯到后一列车也驶出（避免绿灯只闪一下又变红）。
-	 *
-	 * <p>例：a 列车 1:10 驶出、b 列车 1:15 进区间 → 中间只有 5 秒绿灯 ⇒ 不给绿，红到 b 驶出。</p>
-	 */
-	private static final long GREEN_MIN_MILLIS = 10_000L;
-	/**
 	 * 列车驶出节点 2 之后，红灯再压这么久才把灯交回相位板（秒级安全余量，防止车尾还没过）。
 	 */
 	private static final long EXIT_HOLD_MILLIS = 1_000L;
@@ -95,8 +88,23 @@ public final class AvoidServer {
 		private final List<BlockPos> lights = new ArrayList<>();
 		/** 列车“预计通过节点 1”的墙钟时刻（毫秒）；0 = 没在跑。 */
 		private volatile long triggerAt;
+		/**
+		 * 这一窗倒计时归属于哪辆车（vehicleId）；0 = 没有归属。
+		 *
+		 * <p>车驶出节点 2 时只结束<b>它自己</b>那一窗：要是区间里还有别的车，红继续压着，
+		 * 但窗口本身不能留到下一 tick——否则车都走了，状态机还会对着“原定通过时刻”补一段绿。</p>
+		 */
+		private long triggerVehicle;
 		/** 还在区间里的车 → 最后一次被观察到的时刻。 */
 		private final Map<Long, Long> inside = new HashMap<>();
+		/**
+		 * 已经为它锁过红读秒终点的车。
+		 *
+		 * <p>每辆车只锁一次（读秒才不会跳），但<b>算不出出口 ETA 时不锁定、下一 tick 再试</b>：
+		 * 以前用 {@code inside.put(...) == null} 判“第一次”，第一次恰好没算出出口就把这趟车永久错过了，
+		 * 于是车在区间里走着、灯却一直绿。</p>
+		 */
+		private final Set<Long> lockedVehicles = new HashSet<>();
 		/**
 		 * 已经为它放过一次绿读秒的车（vehicleId）。
 		 *
@@ -108,15 +116,26 @@ public final class AvoidServer {
 		/**
 		 * 这条链“红到什么时候”（绝对毫秒，0 = 没有）。
 		 *
-		 * <p>只在<b>车窗真正开始</b>的那一刻锁一次（有车进来、或“绿灯不足 10 秒”把红顶出去），
-		 * 之后一路往下数，<b>不会跟着 exitEta 每 tick 重算</b> —— 否则读秒会一会剩 1 秒、
+		 * <p>只在<b>车窗真正开始</b>的那一刻锁一次，之后一路往下数，<b>不会跟着 exitEta 每 tick 重算</b>
+		 * —— 否则读秒会一会剩 1 秒、
 		 * 一会又跳回 5 秒。</p>
 		 */
 		private long redEnd;
 		/** 车刚驶出的那 1 秒安全余量：红到这个时刻再松开。 */
 		private long exitHoldUntil;
-		/** 上一次红灯结束的时刻，用来判断两车之间的绿灯够不够 10 秒。 */
-		private long lastRedEnd;
+		/**
+		 * 显示用的红读秒终点：这段红第一次出现时锁死。
+		 *
+		 * <p>后面再有车延长红，只延后真正的松开时刻，<b>不</b>把读秒数字跳回 15——数完就纯红。</p>
+		 */
+		private long displayRedEnd;
+		/**
+		 * 预计驶出节点 2 的时刻（绝对毫秒，车还没进区间时就能算出来）。
+		 *
+		 * <p>只用于“车还没进区间、但马上要通过”的那 1 秒红：这时红灯显示的是
+		 * <b>驶出倒计时</b>的起始值，车一进区间接着往下数，不会从 1 跳到 15，也不会整段没数字。</p>
+		 */
+		private long previewEnd;
 		private byte state = STATE_IDLE;
 		private int greenSeconds;
 		private int redSeconds;
@@ -172,18 +191,32 @@ public final class AvoidServer {
 		}
 	}
 
+	/** 一个避让区间当前这一窗的锁存数据（一窗 = 从“某列车进入 14 秒窗口”到“它驶出后的红尾”）。 */
+	private static final class ZoneRun {
+		/** 这一窗“通过节点 1”的时刻：锁死，全程不再重取 min(triggerAt)。 */
+		private long windowStart;
+		/** 红真正持续到什么时候：只增不减（后面还有车进框就往后延）。 */
+		private long redEnd;
+		/**
+		 * 显示用的红读秒终点：第一次开始红时锁死。
+		 *
+		 * <p>后面再有车把红延长，也<b>不</b>把数字跳回 15——读秒数到 0 之后就保持纯红，
+		 * 直到真正驶出；连续优先。</p>
+		 */
+		private long displayRedEnd;
+	}
+
 	private static final List<Chain> CHAINS = new ArrayList<>();
 	/** 区域避让的状态快照：每 tick 由链窗口现算，只有非空闲的区间才在里面。 */
 	private static final List<ZoneState> ZONES = new ArrayList<>();
 	/**
-	 * 每个避让区间“红到什么时候”（绝对毫秒）—— 跨 tick 记住上一列车压出的红窗口。
+	 * 每个避让区间当前这一窗的锁存状态。
 	 *
-	 * <p>只有它才能判断「两列车之间能空出多长绿灯」：上一列车驶出后链上的窗口就没了，
-	 * 光看当前 tick 的链是看不出“刚刚才红过”的。</p>
+	 * <p>以前是每 tick 拿框内所有链重新“取最早触发 / 最晚驶出”合成一次：只要有一列新车进入
+	 * 14 秒窗口、或某条链的窗口结束，合成结果就会跳——绿读秒读到一半突然变黄、或者从红跳回绿。
+	 * 现在一窗只看启动那一刻的窗口起点，之后只延长红、不改起点，读秒就是单调连续的。</p>
 	 */
-	private static final Map<Integer, Long> ZONE_RED_HOLD = new ConcurrentHashMap<>();
-	/** 上一 tick 处于红灯的区间 id（用来识别“红灯刚结束”的那一刻）。 */
-	private static final Set<Integer> ZONE_RED_IDS = ConcurrentHashMap.newKeySet();
+	private static final Map<Integer, ZoneRun> ZONE_RUNS = new ConcurrentHashMap<>();
 	/** 给列车侧用的只读快照：链没变就一直复用，避免每 tick 每辆车都拷一份。 */
 	private static volatile List<Chain> snapshot = List.of();
 	private static volatile boolean snapshotDirty = true;
@@ -210,6 +243,7 @@ public final class AvoidServer {
 				CHAINS.clear();
 				ZONES.clear();
 			}
+			ZONE_RUNS.clear();
 			snapshotDirty = true;
 			PENDING.clear();
 			lastStateHash = Long.MIN_VALUE;
@@ -319,7 +353,7 @@ public final class AvoidServer {
 
 	private static boolean isRailNode(BlockState state) {
 		String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-		return id.equals("mtr:rail") || id.equals("mtr:rail_node");
+		return id.equals("mtr:rail") || id.equals("mtr:rail_node") || SlabNodeSupport.isSlabNodeId(id);
 	}
 
 	/** 避让链能连的灯：本模组所有相位灯（含人行灯）。 */
@@ -373,23 +407,51 @@ public final class AvoidServer {
 					if (chain.triggerAt == 0L && !chain.servedVehicles.contains(vehicleId)
 							&& etaEntryMillis >= 0L && etaEntryMillis <= LEAD_MILLIS) {
 						chain.triggerAt = now + etaEntryMillis;
+						chain.triggerVehicle = vehicleId;
+						chain.previewEnd = 0L;
 						chain.servedVehicles.add(vehicleId);
 						if (chain.servedVehicles.size() > 16) {
 							// 车被删掉时没人来通知，攒太多就清一次（最多再放一次多余的倒计时）
 							chain.servedVehicles.clear();
+							chain.servedVehicles.add(vehicleId);
 						}
 					}
+					// 还没进区间也把“预计驶出”记下来：红灯最后那一秒就有数字可数。
+					// 只往后推不往回拉，读数不会跳。
+					if (etaExitMillis > 0L) {
+						chain.previewEnd = Math.max(chain.previewEnd, now + etaExitMillis);
+					}
 				} else if (zone == 1) {
-					// 第一次看见这辆车进区间：把红灯读秒锁在“预计驶出”这一刻。
-					// 之后同一辆车的 exitEta 再抖动也不改锁存值，读秒才是平滑连续的。
-					final boolean fresh = chain.inside.put(vehicleId, now) == null;
-					if (fresh && etaExitMillis > 0L) {
+					// 第一次看见这辆车进区间：把红灯读秒锁在“预计驶出”这一刻；之后不再改，
+					// 读秒才是平滑连续的。出口 ETA 这次没算出来（-1）就下一 tick 再试，不能整趟漏掉。
+					chain.inside.put(vehicleId, now);
+					if (!chain.lockedVehicles.contains(vehicleId) && etaExitMillis > 0L) {
 						chain.redEnd = Math.max(chain.redEnd, now + etaExitMillis);
+						// 进区间后驶出读秒以锁定的这份为准；提前算过的那个不该比它更晚
+						chain.previewEnd = Math.max(chain.previewEnd, now + etaExitMillis);
+						chain.lockedVehicles.add(vehicleId);
+						if (chain.lockedVehicles.size() > 16) {
+							chain.lockedVehicles.clear();
+							chain.lockedVehicles.add(vehicleId);
+						}
 					}
 				} else {
 					chain.inside.remove(vehicleId);
+					chain.lockedVehicles.remove(vehicleId);
 					// 这一趟走完（驶出节点 2）：允许它下一次（或下一辆车）再放绿读秒
 					chain.servedVehicles.remove(vehicleId);
+					// 窗口是这辆车开的，就跟它一起收：否则它提前驶出后，状态机还会对着
+					// “原定通过时刻”再补一段绿 → 黄 → 红，看起来就是“车开走了灯才开始表演”。
+					if (chain.triggerVehicle == vehicleId) {
+						chain.triggerVehicle = 0L;
+						chain.triggerAt = 0L;
+						if (chain.inside.isEmpty()) {
+							// 区间清空：红读秒一起收掉，只留车尾那 1 秒安全余量
+							chain.redEnd = 0L;
+							chain.previewEnd = 0L;
+							chain.exitHoldUntil = now + EXIT_HOLD_MILLIS;
+						}
+					}
 				}
 				return;
 			}
@@ -406,7 +468,12 @@ public final class AvoidServer {
 		boolean changed = false;
 		synchronized (CHAINS) {
 			for (Chain chain : CHAINS) {
-				chain.inside.values().removeIf(seen -> now - seen > INSIDE_TIMEOUT_MILLIS);
+				// 超时没报点的车当作已经离开；它那份“已锁读秒”的记录一起清掉，
+				// 否则同一辆车下次再进区间（同一个 vehicleId）就永远锁不上红读秒了。
+				chain.inside.entrySet().removeIf(seen -> now - seen.getValue() > INSIDE_TIMEOUT_MILLIS);
+				if (!chain.lockedVehicles.isEmpty()) {
+					chain.lockedVehicles.removeIf(id -> !chain.inside.containsKey(id));
+				}
 				boolean insideAny = !chain.inside.isEmpty();
 				long remaining = chain.triggerAt == 0L ? Long.MIN_VALUE : chain.triggerAt - now;
 
@@ -418,46 +485,55 @@ public final class AvoidServer {
 				// 红窗口终点：区间里有车 → 用锁存的读秒终点（数完就显示纯红，不再跳回去）；
 				// 刚驶出 → 那 1 秒安全余量
 				long redEnd = insideAny ? Math.max(chain.redEnd, now) : chain.exitHoldUntil;
-				// ★ 绿灯不足 10 秒 → 不给绿：红窗口直接顶到这列车通过（+1.5 秒余量）
-				if (chain.triggerAt != 0L && chain.lastRedEnd > 0L
-						&& chain.triggerAt - chain.lastRedEnd < GREEN_MIN_MILLIS) {
-					redEnd = Math.max(redEnd, chain.triggerAt + 1_500L);
-					chain.redEnd = Math.max(chain.redEnd, redEnd);
+				// ★ 红只由“真有车”决定（在区间里 / 刚驶出那 1 秒）。
+				//   以前还看“红读秒终点是不是还没到”，于是一份残留的驶出 ETA 能把灯一直压在红上，
+				//   下一趟车过来时窗口还在、redEnd 还是未来的，就读不到绿读秒、直接红。
+				final boolean chainRed = insideAny || chain.exitHoldUntil > now;
+				// 红读秒终点第一次出现时锁死：后面再有车把红延长，数字也不跳回去。
+				// 锁的时候带上接近阶段已经报过的“预计驶出”，这样从尾巴那 1 秒接上去，数字只降不升。
+				if (chainRed && chain.displayRedEnd == 0L && Math.max(redEnd, chain.previewEnd) > now) {
+					chain.displayRedEnd = Math.max(redEnd, chain.previewEnd);
+				} else if (!chainRed) {
+					chain.displayRedEnd = 0L;
 				}
-				final boolean chainRed = redEnd > now;
 
 				byte state;
 				int green = 0;
 				int red = 0;
-				if (chain.triggerAt == 0L) {
+				if (chain.triggerAt == 0L && !chainRed) {
 					state = STATE_IDLE;
 				} else if (chainRed) {
 					// 红窗口优先：里面有车、刚红过、或两车之间绿灯不够 10 秒
 					state = STATE_RED;
-					red = redEnd > now ? (int) Math.max(0L, Math.min(15L, (redEnd - now + 999L) / 1000L)) : 0;
+					red = chain.displayRedEnd > now
+							? (int) Math.max(0L, Math.min(15L, (chain.displayRedEnd - now + 999L) / 1000L))
+							: 0;
 				} else if (remaining > YELLOW_MILLIS + 1000L) {
 					state = STATE_GREEN;
 					green = (int) Math.max(1L, Math.min(10L, (remaining - YELLOW_MILLIS - 1000L + 999L) / 1000L));
 				} else if (remaining > 1000L) {
 					state = STATE_YELLOW;
 				} else {
+					// 最后 1 秒：车头正要压线。这时已经知道它预计什么时候驶出，直接把这 1 秒
+					// 算成“驶出倒计时”的开始，车一进区间就接着往下数 —— 不会没有数字，也不会从 1 跳到 15。
 					state = STATE_RED;
-					red = 1;
+					red = chain.previewEnd > now
+							? (int) Math.max(1L, Math.min(15L, (chain.previewEnd - now + 999L) / 1000L))
+							: 0;
 				}
 				// 车没进区间（可能被别的红灯拦在门外）或者已经驶出节点 2：
 				// 到点后再给 1.5 秒余量（车头刚好压线的两 tick 不至于闪一下绿），
 				// 区间里没车就立刻回到相位板，红色不会多挂。
 				if (remaining <= -1_500L && !insideAny && !chainRed) {
 					chain.triggerAt = 0L;
+					chain.triggerVehicle = 0L;
 					chain.redEnd = 0L;
 					chain.exitHoldUntil = 0L;
+					chain.displayRedEnd = 0L;
+					chain.previewEnd = 0L;
 					state = STATE_IDLE;
 					green = 0;
 					red = 0;
-				}
-				// 红灯变回不红的那一刻记下来：下一次来车离它不足 10 秒就不放绿
-				if (chain.state == STATE_RED && state != STATE_RED) {
-					chain.lastRedEnd = now;
 				}
 				if (chain.state != state || chain.greenSeconds != green || chain.redSeconds != red
 						|| chain.insideAny != insideAny) {
@@ -507,33 +583,35 @@ public final class AvoidServer {
 	/**
 	 * 重算每个避让区间的状态（区域级避让）。
 	 *
-	 * <p>只有入口节点与出口节点<b>都在框内</b>的链算命中；命中的链里取最早一次“通过节点 1”
-	 * 作为绿读秒起点、最晚一次作为红灯收尾点，区间里还有车就继续压红。</p>
+	 * <p>只有入口节点与出口节点<b>都在框内</b>的链算命中。命中后由 {@link #zoneState} 的锁存窗口
+	 * 驱动：一窗一旦开始，窗口起点不再改，只会因为“又有车进框”把红往后延。</p>
 	 *
-	 * <p>顺带清掉已经被删掉的区间留下的红窗口记忆。</p>
+	 * <p>顺带清掉已经被删掉的区间留下的窗口锁存。</p>
 	 */
 	private static void updateZones(long now) {
+		// 没有任何避让链时，原逻辑也会得到空的 next/alive 并清空旧状态。
+		// 直接走快速出口，避免未启用避让功能的存档每 tick 创建两个临时集合。
+		if (server == null || CHAINS.isEmpty()) {
+			ZONE_RUNS.clear();
+			synchronized (CHAINS) {
+				ZONES.clear();
+			}
+			return;
+		}
 		List<ZoneState> next = new ArrayList<>();
 		Set<Integer> alive = new HashSet<>();
-		Set<Integer> prevRed = new HashSet<>(ZONE_RED_IDS);
-		ZONE_RED_IDS.clear();
-		if (server != null && !CHAINS.isEmpty()) {
-			for (ServerLevel level : server.getAllLevels()) {
-				CustomPhaseData data = CustomPhaseData.get(level);
-				// 避让区间完全独立于路口：直接遍历这张表
-				for (CustomPhaseJunction.AvoidZone zone : data.zones()) {
-					alive.add(zone.id());
-					ZoneState state = zoneState(zone, now, prevRed.contains(zone.id()));
-					if (state != null) {
-						next.add(state);
-						if (state.state == STATE_RED) {
-							ZONE_RED_IDS.add(zone.id());
-						}
-					}
+		for (ServerLevel level : server.getAllLevels()) {
+			CustomPhaseData data = CustomPhaseData.get(level);
+			// 避让区间完全独立于路口：直接遍历这张表
+			for (CustomPhaseJunction.AvoidZone zone : data.zones()) {
+				alive.add(zone.id());
+				ZoneState state = zoneState(zone, now);
+				if (state != null) {
+					next.add(state);
 				}
 			}
 		}
-		ZONE_RED_HOLD.keySet().removeIf(id -> !alive.contains(id));
+		ZONE_RUNS.keySet().removeIf(id -> !alive.contains(id));
 		synchronized (CHAINS) {
 			ZONES.clear();
 			ZONES.addAll(next);
@@ -541,75 +619,109 @@ public final class AvoidServer {
 	}
 
 	/**
-	 * 一个避让区间此刻的状态。
+	 * 一个避让区间此刻的状态（锁存窗口）。
 	 *
-	 * <p>先是“红灯口径”：区间里有车就一直红（红读秒取最晚驶出那辆）；车刚走完再挂 1.5 秒，
-	 * 免得车头刚好压线的两 tick 闪一下绿。</p>
+	 * <p>窗口从“框内某条链第一次进入 14 秒提前量（或已经有车在框里）”开始，{@code windowStart}
+	 * 一旦定下就<b>不再重算</b>：后面再有车进入 14 秒窗口、或者某条链的窗口结束，都不会把绿读秒
+	 * 起点往后挪。这样绿读秒只会 10→9→…→1，不会读到一半跳黄、也不会从红跳回绿。</p>
 	 *
-	 * <p><b>绿灯最少 10 秒：</b>上一列车驶出之后、下一列车进区间之前能空出来的绿灯如果不足
-	 * {@link #GREEN_MIN_MILLIS}，这一段就不放绿灯了，直接一路红到后一列车也驶出
-	 * （例：a 1:10 驶出、b 1:15 进区间 → 只有 5 秒 → 不给绿）。这段“红到什么时候”靠
-	 * {@link #ZONE_RED_HOLD} 跨 tick 记住，否则上一列车一离开、链上的窗口就没了，看不出刚红过。</p>
+	 * <p>红只延长不缩短：框里还有车就把红顶到 {@code now+1}；另一列车锁了更晚的驶出时间也只延长
+	 * 真实红时长，<b>显示用的红读秒终点第一次就锁死</b>，不会从 3 跳回 15，数完就保持纯红。</p>
 	 */
-	private static ZoneState zoneState(CustomPhaseJunction.AvoidZone zone, long now, boolean wasRed) {
-		long first = Long.MAX_VALUE;
-		long redUntil = 0L;
-		synchronized (CHAINS) {
-			for (Chain chain : CHAINS) {
-				// 两个前提：入口、出口都在框内，缺一个就不参与
-				if (!zone.contains(chain.entry.getX(), chain.entry.getZ(), chain.exit.getX(), chain.exit.getZ())) {
-					continue;
-				}
-				if (chain.triggerAt != 0L) {
-					first = Math.min(first, chain.triggerAt);
-				}
-				// 框里的红窗口直接用链上锁好的那份（含“刚驶出再压 1 秒”和“绿灯不足 10 秒”顶出的窗口），
-				// 不在这里重新拿 exitEta 算，读秒才会一路往下数、不会跳来跳去。
-				final long chainEnd = Math.max(chain.redEnd, chain.exitHoldUntil);
-				if (chainEnd > redUntil) {
-					redUntil = chainEnd;
+	private static ZoneState zoneState(CustomPhaseJunction.AvoidZone zone, long now) {
+		// 最多重来两次：当前窗结束、但下一趟车已经进窗口时，同 tick 就地开新窗，不吐空闲帧
+		for (int attempt = 0; attempt < 3; attempt++) {
+			long firstTrigger = Long.MAX_VALUE;
+			long chainRedEnd = 0L;
+			long previewEnd = 0L;
+			boolean insideAny = false;
+			boolean exitHoldAny = false;
+			synchronized (CHAINS) {
+				for (Chain chain : CHAINS) {
+					// 两个前提：入口、出口都在框内，缺一个就不参与
+					if (!zone.contains(chain.entry.getX(), chain.entry.getZ(), chain.exit.getX(), chain.exit.getZ())) {
+						continue;
+					}
+					// 已经过了 1.5 秒余量的触发不再算“下一趟车”，否则窗口末尾会被旧时刻拖住
+					if (chain.triggerAt > now - 1_500L) {
+						firstTrigger = Math.min(firstTrigger, chain.triggerAt);
+					}
+					// 判定只看“车在不在链的入口↔出口之间”，不看“车在不在框里”：
+					// 走过框、但走的是别的轨道（不在任何一条框内链的区间里）不算进入。
+					if (!chain.inside.isEmpty()) {
+						insideAny = true;
+					}
+					if (chain.exitHoldUntil > now) {
+						exitHoldAny = true;
+					}
+					chainRedEnd = Math.max(chainRedEnd, Math.max(chain.redEnd, chain.exitHoldUntil));
+					previewEnd = Math.max(previewEnd, chain.previewEnd);
 				}
 			}
-		}
 
-		long base = redUntil;
-		// 上一次红灯结束的时刻（永远在过去）：下一列车离它不足 10 秒就不给绿
-		final long lastRedEnd = ZONE_RED_HOLD.getOrDefault(zone.id(), 0L);
-		if (first != Long.MAX_VALUE && lastRedEnd > 0L && first - lastRedEnd < GREEN_MIN_MILLIS) {
-			base = Math.max(base, first + 1_500L);
-		}
+			ZoneRun run = ZONE_RUNS.get(zone.id());
+			if (run == null) {
+				if (!insideAny && firstTrigger == Long.MAX_VALUE) {
+					return null;
+				}
+				run = new ZoneRun();
+				// 已经有车在框里就不等了，从“现在”开始压红；否则对着那趟车的通过时刻放绿读秒
+				run.windowStart = firstTrigger == Long.MAX_VALUE ? now : firstTrigger;
+				if (insideAny && run.windowStart > now) {
+					run.windowStart = now;
+				}
+				run.redEnd = chainRedEnd;
+				ZONE_RUNS.put(zone.id(), run);
+			}
 
-		final boolean red = base > now;
-		if (!red && wasRed) {
-			// 红灯刚结束：记下这一刻
-			ZONE_RED_HOLD.put(zone.id(), now);
-		}
+			// 锁存：窗口起点不动，红只往后延（这里的终点只用来出数字，不再决定红不红）
+			run.redEnd = Math.max(run.redEnd, chainRedEnd);
+			if (insideAny) {
+				run.redEnd = Math.max(run.redEnd, now + 1L);
+			}
+			final long remaining = run.windowStart - now;
+			// 通过前最后 1 秒：框里这趟车的预计驶出已经能算，红读秒就从这里开始数，
+			// 车进框后接着往下数（不会“通过时没有读秒”，也不会从 1 跳到 15）
+			if (remaining <= 1_000L && previewEnd > now) {
+				run.redEnd = Math.max(run.redEnd, previewEnd);
+			}
+			// ★ 红只由“真有车”决定：框里链上有车 / 刚驶出那 1 秒 / 车头 1 秒内压线。
+			//   注意最后这一条必须带下界：窗口早就走完（remaining 很负）时它不能再算红，
+			//   否则这里永远 return 红、下面“窗口走完”的分支根本到不了，整框一辈子不绿。
+			final boolean red = insideAny || exitHoldAny
+					|| (remaining <= 1_000L && remaining > -1_500L);
+			// 数字只在真的红着的时候锁，别让上一趟的终点在绿灯段被锁进显示
+			if (red && run.displayRedEnd == 0L && run.redEnd > now) {
+				run.displayRedEnd = run.redEnd;
+			}
 
-		if (first == Long.MAX_VALUE && !red) {
-			return null;
+			ZoneState state = new ZoneState(zone.id());
+			if (red) {
+				state.state = STATE_RED;
+				state.redSeconds = run.displayRedEnd > now
+						? (int) Math.max(0L, Math.min(15L, (run.displayRedEnd - now + 999L) / 1000L))
+						: 0;
+				return state;
+			}
+			if (remaining > YELLOW_MILLIS + 1000L) {
+				state.state = STATE_GREEN;
+				state.greenSeconds = (int) Math.max(1L,
+						Math.min(10L, (remaining - YELLOW_MILLIS - 1000L + 999L) / 1000L));
+				return state;
+			}
+			if (remaining > 1000L) {
+				state.state = STATE_YELLOW;
+				return state;
+			}
+
+			// 这一窗彻底走完，移除窗口锁存；下一趟车可以开新窗。
+			ZONE_RUNS.remove(zone.id());
+			if (firstTrigger == Long.MAX_VALUE && !insideAny) {
+				return null;
+			}
+			// 下一趟车已经在窗口里：同 tick 开新窗，别先吐一帧空闲（那会让灯闪回相位板）
 		}
-		ZoneState state = new ZoneState(zone.id());
-		if (red) {
-			state.state = STATE_RED;
-			state.redSeconds = base > now ? (int) Math.max(0L, Math.min(15L, (base - now + 999L) / 1000L)) : 0;
-			return state;
-		}
-		final long untilFirst = first - now;
-		if (untilFirst > YELLOW_MILLIS + 1000L) {
-			state.state = STATE_GREEN;
-			state.greenSeconds = (int) Math.max(1L,
-					Math.min(10L, (untilFirst - YELLOW_MILLIS - 1000L + 999L) / 1000L));
-		} else if (untilFirst > 1000L) {
-			state.state = STATE_YELLOW;
-		} else if (untilFirst > -1_500L) {
-			// 马上（1 秒内）通过：绿灯还没走完的尾巴，按红 1 秒收尾
-			state.state = STATE_RED;
-			state.redSeconds = 1;
-		} else {
-			// 车早就过了、也没有下一列车：交回相位板
-			return null;
-		}
-		return state;
+		return null;
 	}
 
 	private static void broadcastDefs() {
