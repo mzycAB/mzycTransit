@@ -7,9 +7,11 @@ import com.google.gson.JsonParser;
 import com.mzycab.mzyctransit.MzycTransit;
 import com.mzycab.mzyctransit.block.TrafficLightPlan;
 import com.mzycab.mzyctransit.net.MzycNetwork;
+
 import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -40,12 +42,26 @@ public class UniversalLightScreen extends Screen {
 	/** 精简界面：四个大一些的选项排成一行，图标按 1:1 像素绘制。 */
 	private static final int COMPACT_TILE = 26;
 	private static final int COMPACT_GAP = 14;
+	/** 常亮灯页三行格子之间的间隔。 */
+	private static final int STATIC_GAP = 10;
 	private static final int NAV_WIDTH = 20;
 	private static final int NAV_HEIGHT = 18;
 	private static final int BUTTON_HEIGHT = 18;
 	private static final int BUTTON_ROW_Y = 14;
 	/** 第二行按钮（偏移开关），排在“圆圈直行”下面，大小与之一致。 */
 	private static final int BUTTON_ROW2_Y = 36;
+
+	/** 左上角的「偏移时间（秒）」输入框：尺寸与屏蔽界面 / 刷子界面完全一致。 */
+	private static final int FIELD_WIDTH = 140;
+	private static final int FIELD_HEIGHT = 20;
+	private static final int FIELD_MARGIN = 6;
+	/** 输入框上沿：让开标题那一行（标题在 y=6、8 像素高）。 */
+	private static final int FIELD_TOP = 18;
+	/** 说明文字画在输入框右侧，与框留 6 px。 */
+	private static final int FIELD_LABEL_GAP = 6;
+	private static final Component OFFSET_LABEL = Component.literal("偏移时间（秒）");
+	/** 标签颜色：跟界面里的说明文字同一档灰。 */
+	private static final int LABEL_COLOUR = 0xFFD0D0D0;
 
 	/** 每个方位组对应的行车轴：0 北、1 南、2 西、3 东。 */
 	private static final TrafficLightPlan.Axis[] GROUP_AXIS = {
@@ -168,6 +184,8 @@ public class UniversalLightScreen extends Screen {
 	private static boolean offsetEnabled;
 	private static TrafficLightPlan.StraightStyle straightStyle = TrafficLightPlan.StraightStyle.CIRCLE;
 	private static int compactPreset = 1;
+	/** 初始时间偏移（秒）：和当前页号一样按客户端记忆，新建灯时自动带上。 */
+	private static int offsetSeconds;
 
 	static {
 		loadSettings();
@@ -193,6 +211,9 @@ public class UniversalLightScreen extends Screen {
 				compactPreset = Math.min(Math.max(root.get("compact_preset").getAsInt(), 1),
 						MzycTransit.PAGE_STATIC);
 			}
+			if (root.has("offset_seconds")) {
+				offsetSeconds = clampOffset(root.get("offset_seconds").getAsInt());
+			}
 		} catch (IOException | RuntimeException exception) {
 			MzycTransit.LOGGER.warn("读取全能红绿灯界面设置失败，改用默认值", exception);
 		}
@@ -203,6 +224,7 @@ public class UniversalLightScreen extends Screen {
 		root.addProperty("offset_enabled", offsetEnabled);
 		root.addProperty("straight_style", straightStyle.id());
 		root.addProperty("compact_preset", compactPreset);
+		root.addProperty("offset_seconds", offsetSeconds);
 		try {
 			Files.createDirectories(CONFIG_PATH.getParent());
 			Files.writeString(CONFIG_PATH, GSON.toJson(root), StandardCharsets.UTF_8);
@@ -218,6 +240,8 @@ public class UniversalLightScreen extends Screen {
 	/** 打开界面的那个全能方块：只影响悬停提示里显示的方块名，选项与行为完全一致 */
 	private final Block origin;
 	private final List<Tile> compactTiles = new ArrayList<>();
+	/** 左上角的偏移输入框：只在相位 1..5 页存在。 */
+	private EditBox offsetField;
 	/** 按钮回调里改设置，重建推到下一帧开头，避免点击时改动控件列表。 */
 	private boolean needsRebuild;
 
@@ -242,6 +266,22 @@ public class UniversalLightScreen extends Screen {
 	private void rebuildLayout() {
 		this.clearWidgets();
 		this.compactTiles.clear();
+		this.offsetField = null;
+
+		// 左上角的「偏移时间（秒）」：每一页都在、每一页都能输入（相位 6 / 常亮页填了不生效，
+		// 服务端按页号决定收不收）。说明文字画在框右侧（见 render），框内无占位字、悬停不弹提示。
+		{
+			EditBox field = new EditBox(this.font, FIELD_MARGIN, FIELD_TOP, FIELD_WIDTH, FIELD_HEIGHT,
+					OFFSET_LABEL);
+			field.setMaxLength(3);
+			field.setFilter(text -> text.matches("\\d*"));
+			field.setValue(Integer.toString(offsetSeconds));
+			field.setResponder(text -> offsetSeconds = text.isEmpty() ? 0 : clampOffset(Integer.parseInt(text)));
+			this.offsetField = field;
+			this.addRenderableWidget(field);
+			// 输入框刚建出来就拿到焦点，点开界面直接能敲数字（不用先点一下框）
+			this.setInitialFocus(field);
+		}
 
 		// 每个按钮的宽度按它所有可能的文本取最宽的那一个，切换时不改宽度，位置就不会挪
 		int styleWidth = Math.max(56,
@@ -277,11 +317,11 @@ public class UniversalLightScreen extends Screen {
 		} else if (pedestrianMode()) {
 			// 人行红绿灯只有直行一个选项（相位 6 的按钮虽然照旧是圆圈，但仍按相位 6 发请求）
 			this.compactTiles.add(new Tile((this.width - COMPACT_TILE) / 2, top,
-					compactPreset, group, TrafficLightPlan.Function.STRAIGHT, -1));
+					compactPreset, group, TrafficLightPlan.Function.STRAIGHT, -1, COMPACT_TILE));
 		} else {
 			for (int i = 0; i < order.length; i++) {
 				this.compactTiles.add(new Tile(left + i * (COMPACT_TILE + COMPACT_GAP), top,
-						compactPreset, group, order[i], -1));
+						compactPreset, group, order[i], -1, COMPACT_TILE));
 			}
 		}
 
@@ -303,21 +343,22 @@ public class UniversalLightScreen extends Screen {
 
 	/** 常亮灯页：与相位页同样的四列（掉头 / 左转 / 直行 / 右转），行是颜色。 */
 	private void buildStaticGrid(int group, TrafficLightPlan.Function[] order) {
-		// 行人灯只有直行，也没有黄灯：一列、上红下绿
+		// 行人灯只有直行，也没有黄灯：一列、上红下绿，格子大小与其它页一致
 		boolean pedestrian = pedestrianMode();
 		TrafficLightPlan.Function[] functions = pedestrian
 				? new TrafficLightPlan.Function[] { TrafficLightPlan.Function.STRAIGHT }
 				: order;
 		int[] colors = pedestrian ? new int[] { 0, 2 } : new int[] { 0, 1, 2 };
-		int gap = 10;
-		int totalWidth = COMPACT_TILE * functions.length + gap * (functions.length - 1);
-		int totalHeight = COMPACT_TILE * colors.length + gap * (colors.length - 1);
+		int tile = COMPACT_TILE;
+		int gap = STATIC_GAP;
+		int totalWidth = tile * functions.length + gap * (functions.length - 1);
+		int totalHeight = tile * colors.length + gap * (colors.length - 1);
 		int left = (this.width - totalWidth) / 2;
 		int top = (this.height - totalHeight) / 2;
 		for (int row = 0; row < colors.length; row++) {
 			for (int column = 0; column < functions.length; column++) {
-				this.compactTiles.add(new Tile(left + column * (COMPACT_TILE + gap),
-						top + row * (COMPACT_TILE + gap), compactPreset, group, functions[column], colors[row]));
+				this.compactTiles.add(new Tile(left + column * (tile + gap),
+						top + row * (tile + gap), compactPreset, group, functions[column], colors[row], tile));
 			}
 		}
 	}
@@ -327,16 +368,32 @@ public class UniversalLightScreen extends Screen {
 		return MzycTransit.PAGE_STATIC;
 	}
 
+	/** 只有相位 1..5 的灯吃“初始时间偏移”：相位 6 由按钮触发，常亮灯不走时钟。 */
+	private boolean hasOffsetField() {
+		return compactPreset >= 1 && compactPreset <= TrafficLightPlan.PRESET_COUNT;
+	}
+
+	private static int clampOffset(int seconds) {
+		return Math.max(0, Math.min(
+				com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity.MAX_OFFSET_SECONDS, seconds));
+	}
+
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		this.renderBackground(graphics);
 		if (this.needsRebuild) {
 			this.needsRebuild = false;
 			rebuildLayout();
 		}
-		// 1.20.1 的 Screen#render 不会自动画背景（1.20.4 才会），不手动补一层的话整个界面是透明的。
-		this.renderBackground(graphics);
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawCenteredString(this.font, this.title, this.width / 2, 6, 0xFFFFFFFF);
+
+		// 偏移输入框右侧的说明文字（框内不带占位字，悬停也不弹提示）
+		if (this.offsetField != null) {
+			int labelX = this.offsetField.getX() + FIELD_WIDTH + FIELD_LABEL_GAP;
+			int labelY = this.offsetField.getY() + (FIELD_HEIGHT - 8) / 2;
+			graphics.drawString(this.font, OFFSET_LABEL, labelX, labelY, LABEL_COLOUR, false);
+		}
 
 		Tile hovered = renderCompact(graphics, mouseX, mouseY);
 
@@ -398,17 +455,17 @@ public class UniversalLightScreen extends Screen {
 		graphics.drawCenteredString(this.font, pageLabel(), this.width / 2, top - 16, 0xFFFFFFFF);
 
 		for (Tile tile : this.compactTiles) {
-			outline(graphics, tile.x(), tile.y(), COMPACT_TILE, COMPACT_TILE, TILE_FRAME);
-			boolean hover = tile.contains(mouseX, mouseY, COMPACT_TILE);
+			outline(graphics, tile.x(), tile.y(), tile.size(), tile.size(), TILE_FRAME);
+			boolean hover = tile.contains(mouseX, mouseY);
 			if (hover) {
 				graphics.fill(tile.x() + 1, tile.y() + 1,
-						tile.x() + COMPACT_TILE - 1, tile.y() + COMPACT_TILE - 1, TILE_HOVER);
+						tile.x() + tile.size() - 1, tile.y() + tile.size() - 1, TILE_HOVER);
 				hovered = tile;
 			}
 			String[] sprite = tileSprite(tile);
 			drawSprite(graphics, sprite,
-					tile.x() + (COMPACT_TILE - sprite[0].length()) / 2,
-					tile.y() + (COMPACT_TILE - sprite.length) / 2,
+					tile.x() + (tile.size() - sprite[0].length()) / 2,
+					tile.y() + (tile.size() - sprite.length) / 2,
 					1, tile.isStatic() ? STATIC_ROW_COLOURS[tile.color()] : ARROW_COLOUR);
 		}
 		return hovered;
@@ -464,7 +521,8 @@ public class UniversalLightScreen extends Screen {
 	/** 直行按当前样式画圆环 / 箭头 / 竖条，其余功能用各自的像素箭头。 */
 	private String[] tileSprite(Tile tile) {
 		if (pedestrianMode()) {
-			// 人行灯无论选了哪种样式，按钮上都是圆圈
+			// 人行灯一律画圆圈（相位页和常亮灯页都是）：人形图案 25 行，26 像素的格子里留不出
+			// 余量，按 1:1 不缩放就只能顶到边框；红 / 绿靠格子的颜色区分
 			return RING_COMPACT;
 		}
 		if (tile.function() == TrafficLightPlan.Function.STRAIGHT) {
@@ -523,7 +581,7 @@ public class UniversalLightScreen extends Screen {
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		if (button == 0) {
 			for (Tile tile : this.compactTiles) {
-				if (tile.contains(mouseX, mouseY, COMPACT_TILE)) {
+				if (tile.contains(mouseX, mouseY)) {
 					sendSelection(tile);
 					onClose();
 					return true;
@@ -545,7 +603,16 @@ public class UniversalLightScreen extends Screen {
 		buf.writeVarInt(style.ordinal());
 		buf.writeVarInt(variant);
 		buf.writeVarInt(tile.color());
+		// 新建出来的灯直接带上“初始时间偏移”：相位 1..5 才吃，其余页服务端会忽略
+		buf.writeVarInt(hasOffsetField() ? clampOffset(offsetSeconds) : 0);
 		MzycNetwork.sendToServer(MzycTransit.REPLACE_LIGHT_CHANNEL, buf);
+	}
+
+	/** 关界面时把偏移秒数记进客户端设置（和“当前页”一样跨启动保留）。 */
+	@Override
+	public void onClose() {
+		saveSettings();
+		super.onClose();
 	}
 
 	/** 空心圆环像素图：按到圆心的距离筛出等比半径区间内的格子。 */
@@ -594,14 +661,16 @@ public class UniversalLightScreen extends Screen {
 		return rotated;
 	}
 
-	private record Tile(int x, int y, int preset, int group, TrafficLightPlan.Function function, int color) {
+	private record Tile(int x, int y, int preset, int group, TrafficLightPlan.Function function, int color,
+			int size) {
 		/** 这一格是不是常亮灯（第 7 页）：是的话 color 有值。 */
 		boolean isStatic() {
 			return this.color >= 0;
 		}
 
-		boolean contains(double mouseX, double mouseY, int size) {
-			return mouseX >= this.x && mouseX < this.x + size && mouseY >= this.y && mouseY < this.y + size;
+		boolean contains(double mouseX, double mouseY) {
+			return mouseX >= this.x && mouseX < this.x + this.size
+					&& mouseY >= this.y && mouseY < this.y + this.size;
 		}
 	}
 }

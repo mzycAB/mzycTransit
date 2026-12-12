@@ -75,6 +75,8 @@
 	"item.mzyctransit.custom_phase_board": "自定义相位板",
 	"item.mzyctransit.signal_connector_white": "红绿灯区间创建器",
 	"item.mzyctransit.signal_remover_white": "红绿灯区间删除器",
+	"item.mzyctransit.avoid_connector": "橙色红绿灯区间创建器",
+	"item.mzyctransit.avoid_remover": "橙色红绿灯区间删除器",
 	"screen.mzyctransit.custom_phase": "自定义相位",
 	"block.mzyctransit.traffic_light_c5_p1_left_ew": "黄色红绿灯-相位1-左转-东西",
 	"block.mzyctransit.traffic_light_c5_p1_left_ns": "黄色红绿灯-相位1-左转-南北",

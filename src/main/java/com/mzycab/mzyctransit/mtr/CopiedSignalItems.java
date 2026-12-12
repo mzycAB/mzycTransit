@@ -43,6 +43,9 @@ public final class CopiedSignalItems {
 	/** 白色在注册名里的后缀。 */
 	public static final String WHITE_ID = "white";
 
+	/** 避让区间那套用的橙色序号（MTR 的 {@code ItemSignalModifier.COLORS} 里 1 = 橙）。 */
+	public static final int ORANGE_COLOUR = 1;
+
 	/** 区间创建器的注册名前缀。 */
 	public static final String CONNECTOR_PREFIX = MzycTransit.MOD_ID + ":signal_connector_";
 	/** 区间删除器的注册名前缀。 */
@@ -129,6 +132,21 @@ public final class CopiedSignalItems {
 	}
 
 	/** 造一件物品：MTR 版失败就退化成同 id 的本模组工具（右键由本模组自己的监听器处理）。 */
+	/**
+	 * 造一件“MTR 信号连接器/删除器”的复制品：有可用的 MTR 物品类就用它（颜色按 {@code slot}），
+	 * 没有就退化成普通物品。避让区间那套（橙色）也走这里，所以它和白色那套共用同一份反射逻辑。
+	 */
+	public static Item createModifier(boolean connector, int slot) {
+		Item item = null;
+		try {
+			item = createMtrItem(detectFlavour(), connector, slot);
+		} catch (Throwable thrown) {
+			MzycTransit.LOGGER.error("创建" + (connector ? "信号连接器" : "信号删除器")
+					+ "失败（颜色 " + slot + "），改用本模组工具", thrown);
+		}
+		return item != null ? item : new Item(new Item.Properties().stacksTo(1));
+	}
+
 	private static Item create(int flavour, boolean connector, int slot) {
 		Item item = null;
 		try {

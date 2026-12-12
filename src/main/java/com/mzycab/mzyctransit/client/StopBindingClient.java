@@ -188,8 +188,16 @@ public final class StopBindingClient {
 		if (stack.isEmpty()) {
 			return "";
 		}
-		return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+		return itemId(stack.getItem());
 	}
+
+	private static String itemId(net.minecraft.world.item.Item item) {
+		return BuiltInRegistries.ITEM.getKey(item).toString();
+	}
+
+	/** {@link #showsRails} 的按物品缓存（物品数量有限，用身份表即可）。 */
+	private static final java.util.Map<net.minecraft.world.item.Item, Boolean> SHOWS_RAILS_CACHE =
+			new java.util.IdentityHashMap<>();
 
 	/** 本模组复制的信号连接器（{@code mzyctransit:signal_connector_<颜色>}）。 */
 	private static boolean isSignalConnector(String id) {
@@ -250,30 +258,42 @@ public final class StopBindingClient {
 		if (stack.isEmpty()) {
 			return false;
 		}
+		// 判定只取决于物品本身（注册名 / 类继承链 / 对应方块），与堆叠数据无关；
+		// 每帧两只手各问一次，走一遍继承链 + registry key 太浪费，按物品缓存。
+		final net.minecraft.world.item.Item item = stack.getItem();
+		final Boolean cached = SHOWS_RAILS_CACHE.get(item);
+		if (cached != null) {
+			return cached;
+		}
+		final boolean value = computeShowsRails(item);
+		SHOWS_RAILS_CACHE.put(item, value);
+		return value;
+	}
+
+	private static boolean computeShowsRails(net.minecraft.world.item.Item item) {
 		// 本模组自己的连接器/移除器先按注册名认：它们可能是 MTR 的类（org.mtr.mod.item.*），
 		// 也可能是不装 MTR 时本模组自己的工具物品 —— 后者既不继承 MTR、Block.byItem 又只是空气，
 		// 靠下面那串类名全都认不出来，线就画不出来。
-		final String ownId = itemId(stack);
+		final String ownId = itemId(item);
 		if (ownId.startsWith(CopiedSignalItems.CONNECTOR_PREFIX)
 				|| ownId.startsWith(CopiedSignalItems.REMOVER_PREFIX)) {
 			return true;
 		}
 		try {
-			if (inherits(stack.getItem().getClass(), "org.mtr.mod.item.ItemNodeModifierBase")
-					|| inherits(stack.getItem().getClass(), "org.mtr.mod.item.ItemBrush")) {
+			if (inherits(item.getClass(), "org.mtr.mod.item.ItemNodeModifierBase")
+					|| inherits(item.getClass(), "org.mtr.mod.item.ItemBrush")) {
 				return true;
 			}
-			Class<?> block = net.minecraft.world.level.block.Block.byItem(stack.getItem()).getClass();
+			Class<?> block = net.minecraft.world.level.block.Block.byItem(item).getClass();
 			return inherits(block, "org.mtr.mod.block.BlockSignalLightBase")
 					|| inherits(block, "org.mtr.mod.block.BlockSignalSemaphoreBase")
 					|| inherits(block, "org.mtr.mod.block.BlockNode")
 					|| inherits(block, "org.mtr.mod.block.PlatformHelper");
 		} catch (Throwable ignored) {
-			String id = itemId(stack);
-			return id.equals("mtr:rail") || id.equals("mtr:rail_remover") || id.equals("mtr:brush")
-					|| id.startsWith("mtr:rail_connector") || id.startsWith("mtr:signal_")
-					|| id.startsWith(CopiedSignalItems.CONNECTOR_PREFIX)
-					|| id.startsWith(CopiedSignalItems.REMOVER_PREFIX);
+			return ownId.equals("mtr:rail") || ownId.equals("mtr:rail_remover") || ownId.equals("mtr:brush")
+					|| ownId.startsWith("mtr:rail_connector") || ownId.startsWith("mtr:signal_")
+					|| ownId.startsWith(CopiedSignalItems.CONNECTOR_PREFIX)
+					|| ownId.startsWith(CopiedSignalItems.REMOVER_PREFIX);
 		}
 	}
 
@@ -431,6 +451,54 @@ public final class StopBindingClient {
 				connectorLine(buffer, pose, camera, pendingLight, pendingB, rgb);
 			}
 		}
+	}
+
+	// ---------------------------------------------------------------- 避让区间用的公共绘制入口
+
+	/** 避让区间用：A→B 的轨道折线（缓存；没装 MTR 就直接连直线）。 */
+	static float[] railPolyline(BlockPos a, BlockPos b) {
+		long cacheKey = key(a, b);
+		float[] cached = polylines.get(cacheKey);
+		if (cached != null) {
+			return cached;
+		}
+		float[] built = null;
+		if (mtrAvailable()) {
+			try {
+				built = MtrRails.sectionPolyline(a, b);
+			} catch (Throwable ignored) {
+				built = null;
+			}
+		}
+		if (built == null || built.length < 6) {
+			built = new float[] {
+					a.getX() + 0.5F, a.getY() + 0.62F, a.getZ() + 0.5F,
+					b.getX() + 0.5F, b.getY() + 0.62F, b.getZ() + 0.5F };
+		}
+		polylines.put(cacheKey, built);
+		return built;
+	}
+
+	/** 避让区间用：把折线横移 {@code offset} 格画出来（和红绿灯区间的边线同一套画法）。 */
+	static void drawPolyline(VertexConsumer buffer, PoseStack.Pose pose, Vec3 camera, float[] points, float offset,
+			float[] rgb) {
+		offsetLine(buffer, pose, camera, points, offset, rgb);
+	}
+
+	/** 避让区间用：两个方块中心之间的一条线。 */
+	static void drawLine(VertexConsumer buffer, PoseStack.Pose pose, Vec3 camera, BlockPos from, BlockPos to,
+			float[] rgb) {
+		connectorLine(buffer, pose, camera, from, to, rgb);
+	}
+
+	/** 给避让区间做互斥用：这盏灯是不是已经连进某条红绿灯区间。 */
+	public static boolean usesLight(BlockPos pos) {
+		for (Section section : sections) {
+			if (section.lightsA().contains(pos) || section.lightsB().contains(pos)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** 这个位置还是不是本模组的红绿灯（区块没加载就不画）。 */

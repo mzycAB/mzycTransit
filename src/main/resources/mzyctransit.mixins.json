@@ -4,6 +4,7 @@
   "package": "com.mzycab.mzyctransit.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
+    "VehicleAccess",
     "VehicleStopMixinMtr3",
     "VehicleStopMixinMtr4"
   ],

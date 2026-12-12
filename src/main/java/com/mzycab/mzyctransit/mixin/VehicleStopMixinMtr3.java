@@ -48,6 +48,11 @@ public abstract class VehicleStopMixinMtr3 {
 			at = @At(value = "INVOKE", target = "Lmtr/data/Train;isRailBlocked(I)Z"),
 			remap = false)
 	private boolean mzycTransit$blockedByLight(Train train, int index) {
+		// 避让区间：把“这列车现在在哪”告诉服务端（只有服务端才受理）
+		try {
+			com.mzycab.mzyctransit.mtr.AvoidObserverMtr3.observe(train, index, this.path);
+		} catch (Throwable ignored) {
+		}
 		boolean original;
 		try {
 			original = this.isRailBlocked(index);

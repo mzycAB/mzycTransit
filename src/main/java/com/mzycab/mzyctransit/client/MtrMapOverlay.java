@@ -7,7 +7,6 @@ import org.mtr.core.data.Data;
 import org.mtr.core.data.Platform;
 import org.mtr.core.data.Position;
 import org.mtr.core.data.Station;
-import org.mtr.mod.client.MinecraftClientData;
 
 /**
  * 地图上叠的 MTR 车站与站台（和 MTR 仪表板的世界地图画法一致）。
@@ -21,7 +20,9 @@ final class MtrMapOverlay {
 
 	static void draw(GuiGraphics guiGraphics, Font font, Level level, double scale, double centerX, double centerZ,
 			int originX, int originY, int width, int height) {
-		final Data data = MinecraftClientData.getDashboardInstance();
+		// 和路口排序用同一份数据：getInstance() 才是进服就同步、之后每 0.5 秒刷新的那份；
+		// getDashboardInstance() 只有 MTR 发更新包时才写，平时是空的（车站会整片画不出来）。
+		final Data data = MtrPlatformOrder.clientData();
 		if (data == null) {
 			return;
 		}
@@ -55,12 +56,13 @@ final class MtrMapOverlay {
 
 		// 放大到一定程度才写车站名（和 MTR 一样：80 / 较大边长）
 		for (Station station : data.stations) {
-			final Position center = station.getCenter();
-			if (center == null || !station.isValid()) {
-				continue;
-			}
+			// 先按尺寸筛掉，缩得太小时连中心点都不算（省掉一次 Position 分配）
 			final long size = Math.max(station.getMaxX() - station.getMinX(), station.getMaxZ() - station.getMinZ());
 			if (size <= 0 || scale < 80.0D / size) {
+				continue;
+			}
+			final Position center = station.getCenter();
+			if (center == null || !station.isValid()) {
 				continue;
 			}
 			final double x = originCenterX + (center.getX() - centerX) * scale;

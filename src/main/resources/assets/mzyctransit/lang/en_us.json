@@ -75,6 +75,8 @@
 	"item.mzyctransit.custom_phase_board": "Custom Phase Board",
 	"item.mzyctransit.signal_connector_white": "Traffic Light Section Creator",
 	"item.mzyctransit.signal_remover_white": "Traffic Light Section Remover",
+	"item.mzyctransit.avoid_connector": "(Orange) Traffic Light Section Creator",
+	"item.mzyctransit.avoid_remover": "(Orange) Traffic Light Section Remover",
 	"screen.mzyctransit.custom_phase": "Custom Phase",
 	"block.mzyctransit.traffic_light_c5_p1_left_ew": "Yellow Traffic Light - Plan 1 - Left-Turn - E/W",
 	"block.mzyctransit.traffic_light_c5_p1_left_ns": "Yellow Traffic Light - Plan 1 - Left-Turn - N/S",

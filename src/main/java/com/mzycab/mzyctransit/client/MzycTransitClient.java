@@ -39,6 +39,7 @@ public class MzycTransitClient {
 		// 屏蔽红绿灯界面：石斧右键运作中的红绿灯打开
 		MzycTransit.BAN_LIGHT_SCREEN_OPENER = MzycTransitClient::openBanScreen;
 		CustomPhaseClientData.init();
+		AvoidClient.init();
 		com.mzycab.mzyctransit.client.phase6.Phase6ClientData.init();
 		// 红绿灯阻塞区间：旁听本模组复制的信号连接器/移除器的右键，以及服务端推下来的绑定同步与绘制。
 		// （MTR 原版的连接器/移除器不再被旁听，点红绿灯没有任何反应。）

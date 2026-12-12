@@ -33,7 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 段上求穿越点；再要求这一段“正在朝 B 端走”（到 B 的距离在缩短）且投影后确实会驶近 B，
  * 反方向与横穿的轨道都过不来。</p>
  *
- * <p>只认穿越点还在前方的列车：已经越过 A 端的（包括已经在停车段里）不拦。</p>
+ * <p>只认穿越点还在车头前方（或刚压过一点点）的列车：已经真正开进停车段的（超过
+ * {@link #HOLD_PAST_ENTRY}）不拦，免得把车扣在路口中间。</p>
  *
  * <p>注意：{@code railProgress} 声明在父类 {@code VehicleSchema} 上，Mixin 的 {@code @Shadow}
  * 字段不认父类成员（会直接报 InvalidMixinException 让整个 mixin 失效），所以这里不影子化它，
@@ -50,6 +51,14 @@ public class VehicleStopMixinMtr4 {
 	private static final double MATCH_RADIUS = 3.0D;
 	/** 确认“真的会开到 B 端”时沿路径最多向前查多远（格）。 */
 	private static final double B_VERIFY_LIMIT = 2400.0D;
+	/**
+	 * 车头压过 A 端不到这么远（格）时仍然按住。
+	 *
+	 * <p>MTR 按 tick 离散推进，车头最后几厘米可能一步跨过 A；若立刻松闸，停车点会跳回前方车站，
+	 * 列车就在“快停住”的位置重新加速冲过红灯。窗口内的距离按 0 返回，MTR 的停车点等于当前位置，
+	 * 会继续制动。真正开进停车段超过这个距离才放行。</p>
+	 */
+	private static final double HOLD_PAST_ENTRY = 1.5D;
 
 	/** 首次真正拦下车时打一行日志，便于确认注入是否生效。 */
 	private static final AtomicBoolean LOGGED = new AtomicBoolean();
@@ -62,6 +71,12 @@ public class VehicleStopMixinMtr4 {
 			at = @At("RETURN"), cancellable = true, require = 0)
 	private void mzyctransit$stopAtEntry(int index, double progress, double extra, ObjectArrayList<?> blocked,
 			boolean flag1, boolean flag2, CallbackInfoReturnable<Double> cir) {
+		try {
+			// 避让区间：先报点（和红绿灯区间无关，快照为空也要跑），再做停车判定
+			com.mzycab.mzyctransit.mtr.AvoidObserver.observe((org.mtr.core.data.Vehicle) (Object) this, index, progress);
+		} catch (Throwable ignored) {
+			// 避让出任何问题都不影响原有的红灯停车逻辑
+		}
 		try {
 			long[] snapshot = StopBlocking.snapshot();
 			if (snapshot.length == 0) {
@@ -162,15 +177,18 @@ public class VehicleStopMixinMtr4 {
 					continue;
 				}
 				double crossDistance = start + projection[0] * length;
-				if (crossDistance <= progress + 0.1D) {
-					// 已经越过入口：列车已在停车段内，不拦
+				final double delta = crossDistance - progress;
+				if (delta < -HOLD_PAST_ENTRY) {
+					// 车头已经开进停车段超过容差：视为已通过入口，不拦
 					continue;
 				}
 				// 确认沿这条路继续走真的会经过 B 端（排除恰好路过 A 的横穿轨道）
 				if (!verifyReachesB(path, k, projection[0], snapshot, stride, i, progress)) {
 					continue;
 				}
-				return crossDistance - progress;
+				// 压过 A 端不超过 HOLD_PAST_ENTRY 的按 0 返回：停车点就是当前位置，MTR 会继续按住，
+				// 不会再出现“快要停住时目标点突然跳回前方车站、于是加速冲过去”
+				return Math.max(0.0D, delta);
 			}
 		}
 		return -1.0D;

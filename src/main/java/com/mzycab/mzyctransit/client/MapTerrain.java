@@ -116,13 +116,15 @@ final class MapTerrain {
 	private static void fill(Level level, Tile tile) {
 		final int startX = tile.chunkX * CHUNK;
 		final int startZ = tile.chunkZ * CHUNK;
+		// 一张瓦片 256 格，逐格 new BlockPos 就是每次刷新上万个短命对象，这里复用同一个可变坐标
+		final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 		for (int dx = 0; dx < CHUNK; dx++) {
 			for (int dz = 0; dz < CHUNK; dz++) {
 				final int blockX = startX + dx;
 				final int blockZ = startZ + dz;
 				final int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, blockX, blockZ) - 1;
-				final BlockPos pos = new BlockPos(blockX, y, blockZ);
-				final int rgb = level.getBlockState(pos).getMapColor(level, pos).col;
+				cursor.set(blockX, y, blockZ);
+				final int rgb = level.getBlockState(cursor).getMapColor(level, cursor).col;
 				tile.image.setPixelRGBA(dx, dz, abgr(dim(rgb)));
 			}
 		}
