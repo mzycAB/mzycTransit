@@ -12,8 +12,9 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
  * 所以「人行红灯 = 直行黄灯 + 直行红灯」，红灯不显示读秒。绿灯最后 3 秒同样按
  * {@link GreenFlash} 灭-亮闪，数字不跟着闪。</p>
  *
- * <p>相位 5（给未配置路口用的占位相位）对行人没有意义：默认不亮灯（不是红灯），
- * 由自定义相位板按路口相位接管后才亮绿 / 红；没被接管时行人看不到任何灯面。</p>
+ * <p>相位 5（给未配置路口用的占位相位）对行人没有意义：不亮人形，只让黄色 88 跟着黄闪
+ * 节奏亮灭（灯还是“开机”状态）；被自定义相位板按路口相位接管后才亮绿 / 红，路口相位里
+ * 设成“闪”的那一列同样回落到这套黄色 88。</p>
  */
 public class TrafficLightR2PlanBlock extends TrafficLightC3Block {
 	public static final MapCodec<TrafficLightR2PlanBlock> CODEC = simpleCodec(TrafficLightR2PlanBlock::new);
@@ -42,7 +43,7 @@ public class TrafficLightR2PlanBlock extends TrafficLightC3Block {
 	@Override
 	public Display phaseOf(long gameTime) {
 		if (this.preset == TrafficLightPlan.FLASHING_PRESET) {
-			// 相位 5 的人行灯默认不亮灯：不是红灯，只是一个亮着但全灭的灯壳，
+			// 相位 5 的人行灯仍记成“亮着但全灭”的灯壳（渲染层会在这之上画黄色 88），
 			// 等自定义相位板接管这一列后才按路口相位亮绿 / 红。
 			// 用 FLASH_DARK 而不是 OFF：OFF 在方块状态里代表“关机”，关机会让石斧
 			// 开机时再次写回 OFF，灯就永远开不亮。
@@ -68,7 +69,18 @@ public class TrafficLightR2PlanBlock extends TrafficLightC3Block {
 	@Override
 	public int greenRemainingAt(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos,
 			long gameTime) {
-		return greenRemaining(gameTime);
+		return greenRemaining(gameTime
+				+ com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity.offsetAt(level, pos));
+	}
+
+	/**
+	 * 带位置的相位查询：人行灯也吃“初始时间偏移”，和同向直行灯错开同样的量，绿波才不会错位。
+	 * 相位 6 的人行灯（{@link TrafficLightR2Phase6Block}）自己重写了这一版，按按钮时间线走。
+	 */
+	@Override
+	public Display phaseAt(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos, long gameTime) {
+		return phaseOf(gameTime
+				+ com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity.offsetAt(level, pos));
 	}
 
 	public int preset() {

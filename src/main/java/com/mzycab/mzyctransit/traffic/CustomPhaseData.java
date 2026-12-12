@@ -25,7 +25,14 @@ public final class CustomPhaseData extends SavedData {
 			new SavedData.Factory<>(CustomPhaseData::new, CustomPhaseData::load, null);
 
 	private final List<CustomPhaseJunction> junctions = new ArrayList<>();
+	/**
+	 * 避让区间：**完全独立于路口**的一级对象，只按自己的矩形判定（框里有哪些灯就管哪些灯）。
+	 *
+	 * <p>早先的测试存档把避让区间塞在路口里（NBT 键 {@code avoid}），加载时会被搬到这里，id 重排。</p>
+	 */
+	private final List<CustomPhaseJunction.AvoidZone> zones = new ArrayList<>();
 	private int nextId = 1;
+	private int nextZoneId = 1;
 
 	public CustomPhaseData() {
 	}
@@ -38,12 +45,33 @@ public final class CustomPhaseData extends SavedData {
 		CustomPhaseData data = new CustomPhaseData();
 		ListTag list = tag.getList("junctions", Tag.TAG_COMPOUND);
 		int maxId = 0;
+		List<CustomPhaseJunction.AvoidZone> legacy = new ArrayList<>();
 		for (int i = 0; i < list.size(); i++) {
-			CustomPhaseJunction junction = CustomPhaseJunction.load(list.getCompound(i));
+			CompoundTag entry = list.getCompound(i);
+			CustomPhaseJunction junction = CustomPhaseJunction.load(entry);
 			data.junctions.add(junction);
 			maxId = Math.max(maxId, junction.id());
+			// 旧格式：避让区间挂在路口里，搬出来（id 在下面统一重排，避免不同路口撞号）
+			ListTag old = entry.getList("avoid", Tag.TAG_COMPOUND);
+			for (int k = 0; k < old.size(); k++) {
+				legacy.add(CustomPhaseJunction.AvoidZone.load(old.getCompound(k)));
+			}
 		}
 		data.nextId = tag.contains("nextId") ? Math.max(tag.getInt("nextId"), maxId + 1) : maxId + 1;
+
+		int maxZoneId = 0;
+		ListTag zoneList = tag.getList("zones", Tag.TAG_COMPOUND);
+		for (int i = 0; i < zoneList.size(); i++) {
+			CustomPhaseJunction.AvoidZone zone = CustomPhaseJunction.AvoidZone.load(zoneList.getCompound(i));
+			data.zones.add(zone);
+			maxZoneId = Math.max(maxZoneId, zone.id());
+		}
+		for (CustomPhaseJunction.AvoidZone zone : legacy) {
+			zone.setId(++maxZoneId);
+			data.zones.add(zone);
+		}
+		data.nextZoneId = tag.contains("nextZoneId")
+				? Math.max(tag.getInt("nextZoneId"), maxZoneId + 1) : maxZoneId + 1;
 		return data;
 	}
 
@@ -54,12 +82,49 @@ public final class CustomPhaseData extends SavedData {
 			list.add(junction.save());
 		}
 		tag.put("junctions", list);
+		ListTag zoneList = new ListTag();
+		for (CustomPhaseJunction.AvoidZone zone : this.zones) {
+			zoneList.add(zone.save());
+		}
+		tag.put("zones", zoneList);
 		tag.putInt("nextId", this.nextId);
+		tag.putInt("nextZoneId", this.nextZoneId);
 		return tag;
 	}
 
 	public List<CustomPhaseJunction> junctions() {
 		return this.junctions;
+	}
+
+	/** 全部避让区间（不分路口，独立一级对象）。 */
+	public List<CustomPhaseJunction.AvoidZone> zones() {
+		return this.zones;
+	}
+
+	public CustomPhaseJunction.AvoidZone zoneById(int id) {
+		for (CustomPhaseJunction.AvoidZone zone : this.zones) {
+			if (zone.id() == id) {
+				return zone;
+			}
+		}
+		return null;
+	}
+
+	public int allocateZoneId() {
+		return this.nextZoneId++;
+	}
+
+	public void addZone(CustomPhaseJunction.AvoidZone zone) {
+		this.zones.add(zone);
+		this.setDirty(true);
+	}
+
+	public boolean removeZone(int id) {
+		if (this.zones.removeIf(zone -> zone.id() == id)) {
+			this.setDirty(true);
+			return true;
+		}
+		return false;
 	}
 
 	public CustomPhaseJunction byId(int id) {
@@ -121,6 +186,10 @@ public final class CustomPhaseData extends SavedData {
 		for (CustomPhaseJunction junction : this.junctions) {
 			junction.write(buf);
 		}
+		buf.writeVarInt(this.zones.size());
+		for (CustomPhaseJunction.AvoidZone zone : this.zones) {
+			zone.write(buf);
+		}
 	}
 
 	public static CustomPhaseData read(FriendlyByteBuf buf) {
@@ -133,6 +202,14 @@ public final class CustomPhaseData extends SavedData {
 			maxId = Math.max(maxId, junction.id());
 		}
 		data.nextId = maxId + 1;
+		int zoneCount = Math.min(buf.readVarInt(), CustomPhaseJunction.MAX_AVOID_ZONES);
+		int maxZoneId = 0;
+		for (int i = 0; i < zoneCount; i++) {
+			CustomPhaseJunction.AvoidZone zone = CustomPhaseJunction.AvoidZone.read(buf);
+			data.zones.add(zone);
+			maxZoneId = Math.max(maxZoneId, zone.id());
+		}
+		data.nextZoneId = maxZoneId + 1;
 		return data;
 	}
 }
