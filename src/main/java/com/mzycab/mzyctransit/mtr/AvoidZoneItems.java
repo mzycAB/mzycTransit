@@ -4,7 +4,6 @@ import com.mzycab.mzyctransit.MzycTransit;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 
 /**
  * 避让区间创建器 / 移除器（橙色）。
@@ -39,19 +38,7 @@ public final class AvoidZoneItems {
 		return lookup(REMOVER_ID);
 	}
 
-	/** 这一叠是不是避让区间创建器 / 移除器（按注册名判断，创造栏里还没拿到实例时也成立）。 */
-	public static boolean isTool(ItemStack stack) {
-		if (stack.isEmpty()) {
-			return false;
-		}
-		ResourceLocation key = Registry.ITEM.getKey(stack.getItem());
-		if (key == null || !MzycTransit.MOD_ID.equals(key.getNamespace())) {
-			return false;
-		}
-		String path = key.getPath();
-		return CONNECTOR_ID.equals(path) || REMOVER_ID.equals(path);
-	}
-
+	/** 按注册名回查物品实例（注册事件之后才有；没有则返回 {@code null}）。 */
 	private static Item lookup(String path) {
 		ResourceLocation id = new ResourceLocation(MzycTransit.MOD_ID, path);
 		return Registry.ITEM.containsKey(id) ? Registry.ITEM.get(id) : null;

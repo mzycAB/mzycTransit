@@ -15,6 +15,7 @@ import com.mzycab.mzyctransit.traffic.CustomPhaseData;
 import com.mzycab.mzyctransit.traffic.CustomPhaseJunction;
 import com.mzycab.mzyctransit.phase6.DimensionIds;
 import com.mzycab.mzyctransit.net.MzycNetwork;
+import com.mzycab.mzyctransit.mtr.SlabNodeSupport;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -148,6 +149,7 @@ public final class StopBindingServer {
 			server = null;
 			LINKS.clear();
 			PENDING.clear();
+			LAST_CLICK.clear();
 			LEVELS.clear();
 			LIGHT_SNAPSHOTS.clear();
 			snapshotsDirty = false;
@@ -296,7 +298,7 @@ public final class StopBindingServer {
 	/** MTR 的区间节点方块（注册名 {@code mtr:rail}）：只有点在这种方块上才算区间的端点。 */
 	private static boolean isRailNode(BlockState state) {
 		String id = Registry.BLOCK.getKey(state.getBlock()).toString();
-		return id.equals("mtr:rail") || id.equals("mtr:rail_node");
+		return id.equals("mtr:rail") || id.equals("mtr:rail_node") || SlabNodeSupport.isSlabNodeId(id);
 	}
 
 	/** 删除器手上的配对状态就存在这份物品自己的 NBT 里，跟 MTR 一样：扔了物品，配对自然没了。 */

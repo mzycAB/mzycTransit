@@ -18,4 +18,14 @@ public interface VehicleAccess {
 
 	@Invoker("getTimeAlongRoute")
 	long mzyctransit$timeAlong(double railProgress);
+
+	/**
+	 * 实际时刻与时刻表的差（毫秒，正值 = 晚点）。
+	 *
+	 * <p>{@code getTimeAlongRoute} 算出来的是<b>计划</b>时刻，用它做 ETA 会忽略早晚点：早发车时窗口整体推迟
+	 * （车都走了灯才开始绿），晚点时窗口又提前。MTR 每 tick 在 {@code simulate / simulateStopped} 里更新
+	 * 这个字段，这里只读不写。</p>
+	 */
+	@Accessor("deviation")
+	long mzyctransit$deviation();
 }
