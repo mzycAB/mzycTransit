@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.traffic;
 
+
+import com.mzycab.mzyctransit.phase6.DimensionIds;
 import com.mzycab.mzyctransit.MzycTransit;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
@@ -32,6 +34,10 @@ public final class CustomPhaseNetworking {
 	public static final int OP_CREATE = 0;
 	public static final int OP_UPDATE = 1;
 	public static final int OP_DELETE = 2;
+	/** 避让区间：独立于路口的一级对象（不是路口的子项）。 */
+	public static final int OP_ZONE_CREATE = 3;
+	public static final int OP_ZONE_UPDATE = 4;
+	public static final int OP_ZONE_DELETE = 5;
 
 	private static final int MAX_JUNCTIONS = 128;
 	private static final double MAX_EDIT_DISTANCE = 256.0D;
@@ -45,9 +51,21 @@ public final class CustomPhaseNetworking {
 	public static void init() {
 		ServerPlayNetworking.registerGlobalReceiver(ACTION_CHANNEL, (server, player, handler, buf, sender) -> {
 			int op = buf.readVarInt();
-			int id = op == OP_DELETE ? buf.readVarInt() : -1;
-			CustomPhaseJunction incoming = op == OP_DELETE ? null : CustomPhaseJunction.read(buf);
-			server.execute(() -> apply(player, op, id, incoming));
+			int id = -1;
+			CustomPhaseJunction junction = null;
+			CustomPhaseJunction.AvoidZone zone = null;
+			switch (op) {
+				case OP_DELETE, OP_ZONE_DELETE -> id = buf.readVarInt();
+				case OP_CREATE, OP_UPDATE -> junction = CustomPhaseJunction.read(buf);
+				case OP_ZONE_CREATE, OP_ZONE_UPDATE -> zone = CustomPhaseJunction.AvoidZone.read(buf);
+				default -> {
+				}
+			}
+			final CustomPhaseJunction incomingJunction = junction;
+			final CustomPhaseJunction.AvoidZone incomingZone = zone;
+			final int finalOp = op;
+			final int finalId = id;
+			server.execute(() -> apply(player, finalOp, finalId, incomingJunction, incomingZone));
 		});
 
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
@@ -76,7 +94,8 @@ public final class CustomPhaseNetworking {
 				LAST_DIMENSION.remove(handler.player.getUUID()));
 	}
 
-	private static void apply(ServerPlayer player, int op, int id, CustomPhaseJunction incoming) {
+	private static void apply(ServerPlayer player, int op, int id, CustomPhaseJunction incoming,
+			CustomPhaseJunction.AvoidZone incomingZone) {
 		if (!(player.level() instanceof ServerLevel level)) {
 			return;
 		}
@@ -103,12 +122,49 @@ public final class CustomPhaseNetworking {
 					changed = true;
 				}
 			}
+		} else if (op == OP_ZONE_DELETE) {
+			changed = data.removeZone(id);
+		} else if (op == OP_ZONE_CREATE) {
+			if (incomingZone != null && data.zones().size() < CustomPhaseJunction.MAX_AVOID_ZONES
+					&& sanitizeZone(player, incomingZone)) {
+				incomingZone.setId(data.allocateZoneId());
+				data.addZone(incomingZone);
+				changed = true;
+			}
+		} else if (op == OP_ZONE_UPDATE) {
+			CustomPhaseJunction.AvoidZone existing = incomingZone == null ? null : data.zoneById(incomingZone.id());
+			if (existing != null && sanitizeZone(player, incomingZone)) {
+				incomingZone.setId(existing.id());
+				int index = data.zones().indexOf(existing);
+				if (index >= 0) {
+					data.zones().set(index, incomingZone);
+					data.setDirty(true);
+					changed = true;
+				}
+			}
 		}
 
 		if (changed) {
 			data.setDirty(true);
 			broadcast(player.server);
 		}
+	}
+
+	/** 避让区间只校验“离玩家不太远 + 名字长度”，它不依赖任何路口。 */
+	private static boolean sanitizeZone(ServerPlayer player, CustomPhaseJunction.AvoidZone zone) {
+		final double dx = Math.max(0.0, Math.max(zone.minX() - player.getX(),
+				player.getX() - (zone.maxX() + 1)));
+		final double dz = Math.max(0.0, Math.max(zone.minZ() - player.getZ(),
+				player.getZ() - (zone.maxZ() + 1)));
+		if (dx * dx + dz * dz > MAX_EDIT_DISTANCE * MAX_EDIT_DISTANCE) {
+			return false;
+		}
+		String name = zone.name() == null ? "" : zone.name().trim();
+		if (name.isEmpty()) {
+			name = "避让区间";
+		}
+		zone.setName(name.length() > 32 ? name.substring(0, 32) : name);
+		return true;
 	}
 
 	/**
@@ -160,7 +216,7 @@ public final class CustomPhaseNetworking {
 
 	private static void send(ServerPlayer player, ServerLevel level, CustomPhaseData data) {
 		FriendlyByteBuf buf = PacketByteBufs.create();
-		buf.writeUtf(level.dimension().location().toString(), 128);
+		buf.writeUtf(DimensionIds.of(level), 128);
 		data.write(buf);
 		ServerPlayNetworking.send(player, SYNC_CHANNEL, buf);
 	}

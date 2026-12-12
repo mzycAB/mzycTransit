@@ -34,7 +34,7 @@ public class MzycTransitClient implements ClientModInitializer {
 		CustomPhaseClientData.init();
 		com.mzycab.mzyctransit.client.phase6.Phase6ClientData.init();
 		// 灯头破坏碎屑：客户端工厂直接 new TerrainParticle，绕开原版
-		// TerrainParticle\$Provider 的常规路径；1.20.1 原版不读 noParticlesOnBreak 标记，这里用自定义类型统一碎屑表现。
+		// TerrainParticle$Provider 里对 noTerrainParticles 标记的拒收检查。
 		// 粒子贴图仍取自方块状态的 particle 贴图，颜色就是红/黄/绿/灰。
 		ParticleFactoryRegistry.getInstance().register(MzycTransit.BLOCK_BREAK,
 				(BlockParticleOption options, ClientLevel level, double x, double y, double z,
@@ -101,10 +101,23 @@ public class MzycTransitClient implements ClientModInitializer {
 		// 红绿灯阻塞区间：旁听本模组复制的信号连接器/移除器的右键，以及服务端推下来的绑定同步与绘制。
 		// （MTR 原版的连接器/移除器不再被旁听，点红绿灯没有任何反应。）
 		StopBindingClient.init();
+		// 避让区间：链的橙 / 蓝线、临时压过相位板的灯面
+		AvoidClient.init();
+
+		// 单人暂停标志：暂停时 IntegratedServer.tickServer 会直接 return，服务端 tick 事件根本不触发，
+		// 所以暂停状态只能由客户端每 tick 推一次。`isPaused()` 只在“单人且停住世界”时为 true，
+		// 联机与 LAN 房主恒为 false，正好是“单人游戏暂停”的语义。
+		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(
+				client -> com.mzycab.mzyctransit.mtr.StopBlocking.setPaused(client.isPaused()));
 
 		// 复制品的“已选中”模型：MTR 基类点第一个节点时会把该点写进物品自己的 pos 标签，
 		// 模型据此切到 _selected 版本，这里补上同一个谓词（没装 MTR 时物品列表为空，直接跳过）。
-		for (net.minecraft.world.item.Item item : CopiedSignalItems.all()) {
+		// 避让工具也是同一套复制品（橙色），一并在内。
+		java.util.List<net.minecraft.world.item.Item> signalItems =
+				new java.util.ArrayList<>(CopiedSignalItems.all());
+		signalItems.add(com.mzycab.mzyctransit.mtr.AvoidZoneItems.CONNECTOR);
+		signalItems.add(com.mzycab.mzyctransit.mtr.AvoidZoneItems.REMOVER);
+		for (net.minecraft.world.item.Item item : signalItems) {
 			net.minecraft.client.renderer.item.ItemProperties.register(item,
 					new net.minecraft.resources.ResourceLocation("mtr", "selected"),
 					(stack, level, entity, seed) -> {

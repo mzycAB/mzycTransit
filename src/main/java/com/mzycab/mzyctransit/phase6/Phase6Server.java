@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.phase6;
 
+
+import com.mzycab.mzyctransit.phase6.DimensionIds;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -254,7 +256,7 @@ public final class Phase6Server {
 		}
 		LEVELS.clear();
 		for (ServerLevel level : srv.getAllLevels()) {
-			LEVELS.put(level.dimension().location().toString(), level);
+			LEVELS.put(DimensionIds.of(level), level);
 		}
 		levelsSignature = signature;
 		return LEVELS;
@@ -310,7 +312,7 @@ public final class Phase6Server {
 		if (!allowed || level == null || pos == null) {
 			return;
 		}
-		final String dimension = level.dimension().location().toString();
+		final String dimension = DimensionIds.of(level);
 		final int value = Phase6Sequence.clampPedGreen(ticks);
 		boolean dirty = false;
 		for (Group group : GROUPS) {
@@ -334,7 +336,7 @@ public final class Phase6Server {
 		if (level == null || pos == null) {
 			return null;
 		}
-		final String dimension = level.dimension().location().toString();
+		final String dimension = DimensionIds.of(level);
 		Group best = null;
 		for (Group group : GROUPS) {
 			if (!group.dimension.equals(dimension) || !group.contains(pos)) {
@@ -356,7 +358,7 @@ public final class Phase6Server {
 		if (!(level.getBlockState(buttonPos).getBlock() instanceof ManualButton)) {
 			return false;
 		}
-		String dimension = level.dimension().location().toString();
+		String dimension = DimensionIds.of(level);
 		Group group = null;
 		for (Group candidate : GROUPS) {
 			if (candidate.dimension.equals(dimension) && candidate.button.equals(buttonPos)) {
@@ -405,7 +407,7 @@ public final class Phase6Server {
 		if (level == null || lightPos == null || buttonPos == null) {
 			return false;
 		}
-		String dimension = level.dimension().location().toString();
+		String dimension = DimensionIds.of(level);
 		for (int i = 0; i < GROUPS.size(); i++) {
 			Group group = GROUPS.get(i);
 			if (!group.dimension.equals(dimension) || !group.button.equals(buttonPos)) {

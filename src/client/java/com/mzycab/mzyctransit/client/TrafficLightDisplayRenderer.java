@@ -177,6 +177,14 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 						? CustomPhaseClientData.greenRemainingAt(level, entity.getBlockPos(), gameTime) : 0;
 			}
 		}
+		// 避让区间：列车进这一段时临时盖住相位板（绿读秒 / 黄 / 红读秒），列车走了自动交回。
+		// 只有此刻本来就是绿的灯参与（红 / 黄 / 关 的灯不跟着避让变）。
+		Display phaseDisplay = display;
+		Display avoided = AvoidClient.displayAt(entity.getBlockPos(), phaseDisplay);
+		if (avoided != null) {
+			display = avoided;
+			greenRemaining = -1;
+		}
 		// 黄闪的熄灭半周期、以及自定义相位里的“关”：一盏灯都不画，只留灯壳
 		if (display == Display.FLASH_DARK || display == Display.OFF) {
 			return;
@@ -248,11 +256,29 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 						? CustomPhaseClientData.greenRemainingAt(level, pos, gameTime) : 0;
 			}
 		}
+		// 避让区间：这段时间这盏人形灯整段跟避让走（绿读秒 / 黄 / 红）；只有此刻为绿的才参与
+		Display avoided = AvoidClient.displayAt(pos, display);
+		if (avoided != null) {
+			display = avoided;
+			fromJunction = true;
+			greenRemaining = -1;
+		}
+		// 相位 5 没被路口接管（含路口相位里被设成“闪”的列）：行人没有人形可亮，
+		// 只让黄色 88 跟着黄闪节奏亮灭，和同组车灯的黄闪同一拍。
+		if (block.preset() == TrafficLightPlan.FLASHING_PRESET && !fromJunction) {
+			final boolean on = Math.floorMod(gameTime, (long) TrafficLightPlan.FLASH_PERIOD_TICKS)
+					< TrafficLightPlan.FLASH_ON_TICKS;
+			if (on && (banned & TrafficLightC3Block.BAN_GREEN_DIGIT) == 0) {
+				renderLamp(r2State(PedestrianDisplay.S88,
+						state.getValue(TrafficLightOverlayBlock.FACING)), poseStack, bufferSource, packedOverlay);
+			}
+			return;
+		}
 		// 读秒窗口内人形改用“靠左缩窄”的一版，好让右边的黄色数字有位置；窗口外人形居中
 		final boolean counting = greenRemaining > 0 && greenRemaining <= TrafficLightR2PlanBlock.COUNTDOWN_WINDOW_TICKS;
 		final boolean lampDark = GreenFlash.isDark(greenRemaining - partialTick);
 		// 路口给出黄灯时车流已在收尾，行人必须停：人行灯显示红灯而不是灭掉。
-		// 未被路口接管的相位 5 人行灯仍是原来的“默认不亮”，不受这里影响。
+		// （相位 5 未被接管的那种“只需要闪”的情况，已经在上面按黄色 88 处理并返回。）
 		PedestrianDisplay lamp = display.isGreenFamily()
 				? (lampDark ? PedestrianDisplay.OFF : PedestrianDisplay.GREEN)
 				: (display.isRedFamily() || (fromJunction && display.isYellow()))

@@ -990,6 +990,12 @@ public class MzycTransit implements ModInitializer {
 	public static final ResourceLocation BAN_LIGHT_CHANNEL = id("ban_light");
 
 	/**
+	 * 初始时间偏移通道：客户端发 (位置, 偏移秒数)，服务端校验目标确实是运作中的红绿灯、玩家在附近，
+	 * 再把偏移写进方块实体。秒数是绝对值，重复发包也不会累加。
+	 */
+	public static final ResourceLocation LIGHT_OFFSET_CHANNEL = id("light_offset");
+
+	/**
 	 * 全能红绿灯界面点选后“把方块换掉”的通道：客户端发 (位置, 相位, 功能, 方向, 朝向)，
 	 * 服务端校验目标确实是全能红绿灯、玩家在附近，再替换成对应动态灯（点亮态）。
 	 */
@@ -1020,6 +1026,10 @@ public class MzycTransit implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		com.mzycab.mzyctransit.mtr.StopBindingServer.init();
+		// 避让区间：节点 1 → 灯 a…z → 节点 2 的链、时序与同步
+		com.mzycab.mzyctransit.mtr.AvoidServer.init();
+		// 避让区间创建器 / 移除器：独立物品，不吃 MTR 的类
+		com.mzycab.mzyctransit.mtr.AvoidZoneItems.register();
 		// 相位 6：按钮分组、按下触发、人行绿灯时长与同步
 		com.mzycab.mzyctransit.phase6.Phase6Server.init();
 		com.mzycab.mzyctransit.traffic.CustomPhaseNetworking.init();
@@ -1106,6 +1116,7 @@ public class MzycTransit implements ModInitializer {
 		ServerChunkEvents.CHUNK_LOAD.register(TrafficLightDisplayBlockEntity::ensureDisplayEntities);
 		ServerPlayNetworking.registerGlobalReceiver(REPLACE_LIGHT_CHANNEL, MzycTransit::onReplaceLight);
 		ServerPlayNetworking.registerGlobalReceiver(BAN_LIGHT_CHANNEL, MzycTransit::onBanLight);
+		ServerPlayNetworking.registerGlobalReceiver(LIGHT_OFFSET_CHANNEL, MzycTransit::onLightOffset);
 		Registry.register(BuiltInRegistries.ITEM, id("logo"), LOGO);
 
 		CreativeModeTab tab = FabricItemGroup.builder()
@@ -1149,104 +1160,10 @@ public class MzycTransit implements ModInitializer {
 					for (Item remover : com.mzycab.mzyctransit.mtr.CopiedSignalItems.removers()) {
 						entries.accept(remover);
 					}
-					// 相位红绿灯：按 相位 → 方向 → 功能 排；直行的圆形版后面紧跟箭头版
-					for (int preset = 1; preset <= TrafficLightPlan.PRESET_COUNT; preset++) {
-						for (TrafficLightPlan.Axis axis : PLAN_AXES) {
-							for (TrafficLightPlan.Function function : PLAN_FUNCTIONS) {
-								Block light = planLight(preset, function, axis);
-								if (light != null) {
-									entries.accept(light.asItem());
-								}
-								if (function == TrafficLightPlan.Function.STRAIGHT) {
-									Block arrow = planLight(preset, function, axis, true);
-									if (arrow != null) {
-										entries.accept(arrow.asItem());
-									}
-									Block tram = planLight(preset, function, axis,
-											TrafficLightPlan.StraightStyle.TRAM);
-									if (tram != null) {
-										entries.accept(tram.asItem());
-									}
-								}
-							}
-						}
-					}
-					// 竖向红绿灯的相位 6（按钮触发）：接在相位 1..5 后面
-					for (Block light : PHASE6_LIGHTS) {
-						entries.accept(light.asItem());
-					}
-					// 竖向红绿灯的相位 7（常亮）：接在相位 1..5 后面
-					acceptStaticLights(entries, 0);
-					// 黄色红绿灯的相位灯：顺序与竖向红绿灯完全一致
-					for (int preset = 1; preset <= TrafficLightPlan.PRESET_COUNT; preset++) {
-						for (TrafficLightPlan.Axis axis : PLAN_AXES) {
-							for (TrafficLightPlan.Function function : PLAN_FUNCTIONS) {
-								Block light = yellowPlanLight(preset, function, axis, false);
-								if (light != null) {
-									entries.accept(light.asItem());
-								}
-								if (function == TrafficLightPlan.Function.STRAIGHT) {
-									Block arrow = yellowPlanLight(preset, function, axis, true);
-									if (arrow != null) {
-										entries.accept(arrow.asItem());
-									}
-									Block tram = yellowPlanLight(preset, function, axis,
-											TrafficLightPlan.StraightStyle.TRAM);
-									if (tram != null) {
-										entries.accept(tram.asItem());
-									}
-								}
-							}
-						}
-					}
-					// 黄色红绿灯的相位 6（按钮触发）
-					for (Block light : C5_PHASE6_LIGHTS) {
-						entries.accept(light.asItem());
-					}
-					// 黄色红绿灯的相位 7（常亮）
-					acceptStaticLights(entries, 1);
-					// 横向红绿灯的相位灯：顺序同样与竖向红绿灯一致
-					for (int preset = 1; preset <= TrafficLightPlan.PRESET_COUNT; preset++) {
-						for (TrafficLightPlan.Axis axis : PLAN_AXES) {
-							for (TrafficLightPlan.Function function : PLAN_FUNCTIONS) {
-								Block light = h10PlanLight(preset, function, axis, false);
-								if (light != null) {
-									entries.accept(light.asItem());
-								}
-								if (function == TrafficLightPlan.Function.STRAIGHT) {
-									Block arrow = h10PlanLight(preset, function, axis, true);
-									if (arrow != null) {
-										entries.accept(arrow.asItem());
-									}
-									Block tram = h10PlanLight(preset, function, axis,
-											TrafficLightPlan.StraightStyle.TRAM);
-									if (tram != null) {
-										entries.accept(tram.asItem());
-									}
-								}
-							}
-						}
-					}
-					// 横向红绿灯的相位 6（按钮触发）
-					for (Block light : H10_PHASE6_LIGHTS) {
-						entries.accept(light.asItem());
-					}
-					// 人行红绿灯的相位灯：相位 → 方向，功能固定直行
-					for (int preset = 1; preset <= TrafficLightPlan.PRESET_COUNT; preset++) {
-						for (TrafficLightPlan.Axis axis : PLAN_AXES) {
-							Block light = r2PlanLight(preset, axis);
-							if (light != null) {
-								entries.accept(light.asItem());
-							}
-						}
-					}
-					// 人行红绿灯的相位 6（按钮触发）
-					for (Block light : R2_PHASE6_LIGHTS) {
-						entries.accept(light.asItem());
-					}
-					// 人行红绿灯的相位 7（常亮）：先红人后绿人
-					entries.accept(R2_STATIC_RED.asItem());
-					entries.accept(R2_STATIC_GREEN.asItem());
+					// 避让区间创建器 / 移除器：橙色外观，紧跟白色那套
+					entries.accept(com.mzycab.mzyctransit.mtr.AvoidZoneItems.CONNECTOR);
+					entries.accept(com.mzycab.mzyctransit.mtr.AvoidZoneItems.REMOVER);
+					// 成品灯（相位 1–7 全部）不再进创造栏：鼠标中键仍可选取
 				});
 
 		LOGGER.info("mzycTransit initialized");
@@ -1267,8 +1184,10 @@ public class MzycTransit implements ModInitializer {
 		int styleOrdinal = buf.readVarInt();
 		int variantId = buf.readVarInt();
 		int colorId = buf.readVarInt();
+		// 老客户端（没有这一项）按 0 处理：buf 读完会抛，所以只在还有字节时读
+		int offsetSeconds = buf.isReadable() ? buf.readVarInt() : 0;
 		server.execute(() -> replaceLight(player, pos, preset, functionId, axisId,
-				TrafficLightPlan.StraightStyle.byOrdinal(styleOrdinal), variantId, colorId));
+				TrafficLightPlan.StraightStyle.byOrdinal(styleOrdinal), variantId, colorId, offsetSeconds));
 	}
 
 	/** 网络线程收到的屏蔽请求，转到主线程执行。 */
@@ -1327,7 +1246,7 @@ public class MzycTransit implements ModInitializer {
 	 * 横向全能块换横向灯。</p>
 	 */
 	private static void replaceLight(ServerPlayer player, BlockPos pos, int preset, int functionId, int axisId,
-			TrafficLightPlan.StraightStyle style, int variantId, int colorId) {
+			TrafficLightPlan.StraightStyle style, int variantId, int colorId, int offsetSeconds) {
 		Level level = player.level();
 		TrafficLightPlan.Function[] functions = TrafficLightPlan.Function.values();
 		TrafficLightPlan.Axis[] axes = TrafficLightPlan.Axis.values();
@@ -1377,6 +1296,46 @@ public class MzycTransit implements ModInitializer {
 					.setValue(HorizontalDirectionalBlock.FACING, facing)
 					.setValue(TrafficLightC3Block.DISPLAY, ((TrafficLightC3Block) target).litPhaseOf(level.getGameTime()));
 			level.setBlock(pos, state, Block.UPDATE_ALL);
+			// 全能界面左上角填的「偏移时间（秒）」：只对相位 1..5 有意义，直接写进新灯的方块实体
+			if (preset >= 1 && preset <= TrafficLightPlan.PRESET_COUNT
+					&& level.getBlockEntity(pos) instanceof com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity display) {
+				display.setOffsetSeconds(Math.max(0, Math.min(
+						com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity.MAX_OFFSET_SECONDS,
+						offsetSeconds)));
+			}
+		}
+	}
+
+	/** 网络线程收到的“初始时间偏移”请求，转到主线程执行。 */
+	private static void onLightOffset(MinecraftServer server, ServerPlayer player,
+			ServerGamePacketListenerImpl handler, FriendlyByteBuf buf, PacketSender responseSender) {
+		BlockPos pos = buf.readBlockPos();
+		int seconds = buf.readVarInt();
+		server.execute(() -> applyLightOffset(player, pos, seconds));
+	}
+
+	/**
+	 * 把“初始时间偏移（秒）”写进目标红绿灯的方块实体。
+	 *
+	 * <p>校验与屏蔽同一套：目标仍是红绿灯、仍处于运作状态、玩家在 64 格内、秒数在
+	 * 0..{@link com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity#MAX_OFFSET_SECONDS}。
+	 * 越界不拒收，直接夹到范围内——输入框的边界值不该让整次修改作废。右转控制牌不是灯，静默丢弃。</p>
+	 */
+	private static void applyLightOffset(ServerPlayer player, BlockPos pos, int seconds) {
+		Level level = player.level();
+		BlockState state = level.getBlockState(pos);
+		if (!(state.getBlock() instanceof TrafficLightC3Block)) {
+			return;
+		}
+		if (state.getValue(TrafficLightC3Block.DISPLAY) == Display.OFF) {
+			return;
+		}
+		if (player.distanceToSqr(Vec3.atCenterOf(pos)) > 64.0D * 64.0D) {
+			return;
+		}
+		if (level.getBlockEntity(pos) instanceof com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity display) {
+			display.setOffsetSeconds(Math.min(com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity.MAX_OFFSET_SECONDS,
+					Math.max(0, seconds)));
 		}
 	}
 

@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.mtr;
 
+
+import com.mzycab.mzyctransit.phase6.DimensionIds;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -122,8 +124,11 @@ public final class StopBindingServer {
 	/** 灯快照有变化，需要重新存盘（关机、换灯、新灯第一次被看到）。 */
 	private static boolean snapshotsDirty;
 
-	/** 一盏被绑定灯的静态身份：注册表里的方块实例与“是否关机（DISPLAY=OFF）”。 */
-	private record LightSnap(Block block, boolean off) {
+	/**
+	 * 一盏被绑定灯的静态身份：注册表里的方块实例、“是否关机（DISPLAY=OFF）”、
+	 * 以及这盏灯的初始时间偏移（tick，区块没加载时靠它把相位对齐）。
+	 */
+	private record LightSnap(Block block, boolean off, int offsetTicks) {
 	}
 	/** 同一玩家、同一目标、同一 tick 附近重复送达的点击（主手+副手同时回调）只认一次。 */
 	private static final Map<UUID, Click> LAST_CLICK = new HashMap<>();
@@ -170,8 +175,7 @@ public final class StopBindingServer {
 	}
 
 	private static void onClick(ServerPlayer player, byte kind, BlockPos pos,
-			net.minecraft.world.InteractionHand hand) {
-		UUID id = player.getUUID();
+			net.minecraft.world.InteractionHand hand) {		UUID id = player.getUUID();
 		long now = player.level().getGameTime();
 		Click last = LAST_CLICK.get(id);
 		if (last != null && last.kind() == kind && last.pos().equals(pos) && now - last.tick() <= 2L) {
@@ -179,6 +183,11 @@ public final class StopBindingServer {
 			return;
 		}
 		LAST_CLICK.put(id, new Click(kind, pos, now));
+		if (kind == CLICK_LIGHT && AvoidServer.usesLight(pos)) {
+			// 互斥只到“灯”这一层：这盏灯已经被避让区间占用，红绿灯区间不再接受
+			// （节点可以两边共用：同一段区间既可以是红绿灯区间，又可以是避让区间）
+			return;
+		}
 		if (kind == CLICK_NODE || kind == CLICK_REMOVE_NODE) {
 			// 端点必须是 MTR 的区间节点；点到别处（杆子、站台、红绿灯）一律不认
 			BlockState nodeState = player.level().getBlockState(pos);
@@ -401,7 +410,7 @@ public final class StopBindingServer {
 
 	/** MTR 把这两个节点之间的染色删掉了：这段区间上的绑定连同所有“节点-红绿灯”线一起删。 */
 	private static void dropSection(ServerPlayer player, BlockPos node1, BlockPos node2) {
-		String dimension = player.level().dimension().location().toString();
+		String dimension = DimensionIds.of(player.level());
 		boolean removed = false;
 		for (int i = LINKS.size() - 1; i >= 0; i--) {
 			StopLink link = LINKS.get(i);
@@ -422,7 +431,7 @@ public final class StopBindingServer {
 
 	/** 删掉“这个节点 ↔ 这盏灯”这一条线（只动这一端；区间本身留着）。 */
 	private static void removeLine(ServerPlayer player, BlockPos node, BlockPos light) {
-		String dimension = player.level().dimension().location().toString();
+		String dimension = DimensionIds.of(player.level());
 		int matched = 0;
 		for (int i = LINKS.size() - 1; i >= 0; i--) {
 			StopLink link = LINKS.get(i);
@@ -522,7 +531,7 @@ public final class StopBindingServer {
 	/** 提交：这盏灯同时绑到区间两端；已存在同一段区间就追加一盏灯。 */
 	private static void commit(ServerPlayer player, Pending pending, BlockPos light,
 			net.minecraft.world.InteractionHand hand) {
-		String dimension = player.level().dimension().location().toString();
+		String dimension = DimensionIds.of(player.level());
 		int color = connectorColor(player.getItemInHand(hand));
 		if (color == 0) {
 			color = connectorColor(player.getItemInHand(hand == net.minecraft.world.InteractionHand.MAIN_HAND
@@ -572,8 +581,36 @@ public final class StopBindingServer {
 		}
 	}
 
+	/**
+	 * 服务端是否处于“单人暂停”。
+	 *
+	 * <p>{@code MinecraftServer#isPaused()} 是 1.20.2 才有的方法（1.20.1 里单人开菜单根本不会冻结
+	 * 服务端 tick），所以这里用反射问一声：有就按真实状态，没有就当 false。这样同一份代码在
+	 * 1.20.4 上照常停用区间，在 1.20.1 上不会因为缺方法而编译不过或运行崩。</p>
+	 */
+	private static boolean pausedByGameMenu(MinecraftServer srv) {
+		try {
+			Object value = srv.getClass().getMethod("isPaused").invoke(srv);
+			return value instanceof Boolean paused && paused;
+		} catch (Throwable ignored) {
+			return false;
+		}
+	}
+
 	/** 每 tick 重算一次的拦车快照；顺带清掉“红绿灯已经被拆掉”的连线。 */
 	private static void tick(MinecraftServer srv, boolean broadcast) {
+		// 单人暂停（ESC / 失焦）：世界时钟停走、灯色冻在原地，而 MTR 的仿真仍按真实时间推进，
+		// 于是任何红灯都变成永久红灯。这里把区间整体停用（空快照），列车不再被灯拦住；
+		// LINKS 与灯快照一律不动，恢复后下一 tick 立刻重建，界面上的连线状态也不会闪。
+		final boolean paused = pausedByGameMenu(srv);
+		StopBlocking.setPaused(paused);
+		if (paused) {
+			if (StopBlocking.snapshot().length != 0) {
+				StopBlocking.update(new long[0]);
+			}
+			snapshotDirty = true;
+			return;
+		}
 		prunePending(srv);
 		// 维度 → 世界只在本 tick 解析一次：原来每条绑定都要遍历全部世界并 toString 比较。
 		Map<String, ServerLevel> levels = LINKS.isEmpty() ? Map.of() : levelsByDimension(srv);
@@ -700,16 +737,23 @@ public final class StopBindingServer {
 
 	/** 区块没加载就先留着，避免“卸载区块 = 拆掉红绿灯”的误删。 */
 	private static List<BlockPos> pruneMissing(ServerLevel level, List<BlockPos> lights) {
+		// 一遍过：原来是“先整份复制、再逐个 remove(Object)”，每删一盏都要从头扫一次，灯多的区间是 O(n²)。
+		// 现在直接挑出要留的，顺序与原表一致，返回结果与原来完全相同。
 		List<BlockPos> kept = null;
 		for (int i = 0; i < lights.size(); i++) {
 			BlockPos pos = lights.get(i);
 			if (!level.isLoaded(pos) || level.getBlockState(pos).getBlock() instanceof TrafficLightC3Block) {
+				if (kept != null) {
+					kept.add(pos);
+				}
 				continue;
 			}
 			if (kept == null) {
-				kept = new ArrayList<>(lights);
+				kept = new ArrayList<>(lights.size());
+				for (int j = 0; j < i; j++) {
+					kept.add(lights.get(j));
+				}
 			}
-			kept.remove(pos);
 		}
 		return kept == null ? lights : kept;
 	}
@@ -773,12 +817,13 @@ public final class StopBindingServer {
 	 */
 	private static int lightPhase(ServerLevel level, BlockPos pos, long gameTime) {
 		if (!level.isLoaded(pos)) {
-			Map<BlockPos, LightSnap> snapshots = LIGHT_SNAPSHOTS.get(level.dimension().location().toString());
+			Map<BlockPos, LightSnap> snapshots = LIGHT_SNAPSHOTS.get(DimensionIds.of(level));
 			LightSnap snap = snapshots == null ? null : snapshots.get(pos);
 			if (snap == null || !(snap.block() instanceof TrafficLightC3Block light)) {
 				return StopLink.PHASE_OFF;
 			}
-			return phaseOfLight(level, pos, light, snap.off(), gameTime);
+			// 区块没加载：phaseAt 里查不到方块实体（offsetAt 返回 0），偏移由快照补上
+			return phaseOfLight(level, pos, light, snap.off(), gameTime, snap.offsetTicks());
 		}
 		BlockState state = level.getBlockState(pos);
 		if (!(state.getBlock() instanceof TrafficLightC3Block light)) {
@@ -787,22 +832,30 @@ public final class StopBindingServer {
 		boolean off = state.hasProperty(TrafficLightC3Block.DISPLAY)
 				&& state.getValue(TrafficLightC3Block.DISPLAY) == Display.OFF;
 		rememberLight(level, pos, light, off);
-		return phaseOfLight(level, pos, light, off, gameTime);
+		// 区块已加载：偏移由 phaseAt 自己从方块实体里取，这里不再重复加
+		return phaseOfLight(level, pos, light, off, gameTime, 0);
 	}
 
-	/** 记下这盏灯的身份；只在真的变了（换灯、开关机、第一次被看到）时才写，并标记需要重新存盘。 */
+	/**
+	 * 记下这盏灯的身份；只在真的变了（换灯、开关机、改偏移、第一次被看到）时才写，并标记需要重新存盘。
+	 *
+	 * <p>偏移也进快照：区块卸载后灯色仍要按“这盏灯自己的时间轴”算，否则区间会在区块卸载瞬间跳相位。</p>
+	 */
 	private static void rememberLight(ServerLevel level, BlockPos pos, Block block, boolean off) {
-		String dimension = level.dimension().location().toString();
+		String dimension = DimensionIds.of(level);
 		Map<BlockPos, LightSnap> snapshots = LIGHT_SNAPSHOTS.get(dimension);
 		if (snapshots == null) {
 			snapshots = new HashMap<>();
 			LIGHT_SNAPSHOTS.put(dimension, snapshots);
 		}
+		final int offsetTicks = com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity
+				.offsetAt(level, pos);
 		LightSnap snap = snapshots.get(pos);
-		if (snap != null && snap.block() == block && snap.off() == off) {
+		if (snap != null && snap.block() == block && snap.off() == off
+				&& snap.offsetTicks() == offsetTicks) {
 			return;
 		}
-		snapshots.put(pos, new LightSnap(block, off));
+		snapshots.put(pos, new LightSnap(block, off, offsetTicks));
 		snapshotsDirty = true;
 	}
 
@@ -830,11 +883,12 @@ public final class StopBindingServer {
 	 * 黄闪灯”，挂进闭塞区间时不拦车），被接管后按路口算出来的红/绿/黄走。相位 1–4 的灯一律按
 	 * 自己的相位表走。</p>
 	 *
-	 * <p>这里不含任何方块读取：相位表灯只吃 {@code gameTime}，相位 6 的灯查的是内存里的按钮分组，
-	 * 相位 5 的路口覆盖查的是存档里的相位数据，所以区块卸载与否结果都一样。</p>
+	 * <p>这里不含任何“会加载区块”的读取：相位表灯吃 {@code gameTime + 该灯的初始偏移}，
+	 * 相位 6 的灯查的是内存里的按钮分组，相位 5 的路口覆盖查的是存档里的相位数据，
+	 * 所以区块卸载与否结果都一样（未加载时偏移由 {@link LightSnap} 补上）。</p>
 	 */
 	private static int phaseOfLight(ServerLevel level, BlockPos pos, TrafficLightC3Block light, boolean off,
-			long gameTime) {
+			long gameTime, int offsetTicks) {
 		if (off) {
 			return StopLink.PHASE_OFF;
 		}
@@ -861,7 +915,7 @@ public final class StopBindingServer {
 				// 相位 5 的黄闪灯没被路口接管：它就是“还没配相位的黄闪灯”，不拦车
 				return StopLink.PHASE_GREEN;
 			}
-			display = light.phaseAt(level, pos, gameTime);
+			display = light.phaseAt(level, pos, gameTime + offsetTicks);
 		}
 		if (display.isGreenFamily()) {
 			return StopLink.PHASE_GREEN;
@@ -895,7 +949,7 @@ public final class StopBindingServer {
 		}
 		LEVELS.clear();
 		for (ServerLevel level : srv.getAllLevels()) {
-			LEVELS.put(level.dimension().location().toString(), level);
+			LEVELS.put(DimensionIds.of(level), level);
 		}
 		levelsSignature = signature;
 		return LEVELS;
@@ -1042,9 +1096,11 @@ public final class StopBindingServer {
 				continue;
 			}
 			boolean off = entry.has("o") && entry.get("o").getAsBoolean();
+			// 旧存档没有偏移键 → 0，与升级前一致
+			int offsetTicks = entry.has("of") ? Math.max(0, entry.get("of").getAsInt()) : 0;
 			String dimension = entry.has("dim") ? entry.get("dim").getAsString() : "minecraft:overworld";
 			LIGHT_SNAPSHOTS.computeIfAbsent(dimension, key -> new HashMap<>())
-					.put(pos, new LightSnap(block, off));
+					.put(pos, new LightSnap(block, off, offsetTicks));
 		}
 	}
 
@@ -1077,6 +1133,10 @@ public final class StopBindingServer {
 				if (entry.getValue().off()) {
 					object.addProperty("o", true);
 				}
+				if (entry.getValue().offsetTicks() != 0) {
+					// 区块卸载后要靠这个值把灯色对齐，不写就会在卸载瞬间跳相位
+					object.addProperty("of", entry.getValue().offsetTicks());
+				}
 				lights.add(object);
 			}
 		}
@@ -1106,6 +1166,18 @@ public final class StopBindingServer {
 		return array;
 	}
 	/** 一个玩家正在进行的四连点。 */
+	/** 给避让区间做互斥用：这个位置是不是某条红绿灯区间绑过的灯。 */
+	public static boolean usesLight(BlockPos pos) {
+		synchronized (LINKS) {
+			for (StopLink link : LINKS) {
+				if (link.usesLight(pos)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	private static final class Pending {
 		private BlockPos nodeA;
 		private BlockPos light;

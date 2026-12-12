@@ -1,5 +1,7 @@
 package com.mzycab.mzyctransit.client.phase6;
 
+
+import com.mzycab.mzyctransit.phase6.DimensionIds;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mzycab.mzyctransit.block.Display;
@@ -105,7 +107,7 @@ public final class Phase6ClientData {
 		if (level == null || pos == null) {
 			return null;
 		}
-		final String dimension = level.dimension().location().toString();
+		final String dimension = DimensionIds.of(level);
 		Group best = null;
 		for (Group group : GROUPS) {
 			if (!group.dimension().equals(dimension) || !group.contains(pos)) {
@@ -144,7 +146,7 @@ public final class Phase6ClientData {
 		if (!com.mzycab.mzyctransit.client.StopBindingClient.showsLinkItems()) {
 			return;
 		}
-		String dimension = minecraft.level.dimension().location().toString();
+		String dimension = DimensionIds.of(minecraft.level);
 		Vec3 camera = context.camera().getPosition();
 		VertexConsumer buffer = context.consumers().getBuffer(RenderType.lines());
 		// 这批线是 LevelRenderer 冲刷 MultiBufferSource 时才提交的，那一刻 RenderSystem 的模型视图矩阵
@@ -268,7 +270,7 @@ public final class Phase6ClientData {
 		if (level == null || pos == null) {
 			return null;
 		}
-		String dimension = level.dimension().location().toString();
+		String dimension = DimensionIds.of(level);
 		for (Group group : GROUPS) {
 			if (group.dimension().equals(dimension) && group.contains(pos)) {
 				return group;

@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -49,6 +50,18 @@ public class UniversalLightScreen extends Screen {
 	private static final int BUTTON_ROW_Y = 14;
 	/** 第二行按钮（偏移开关），排在“圆圈直行”下面，大小与之一致。 */
 	private static final int BUTTON_ROW2_Y = 36;
+
+	/** 左上角的「偏移时间（秒）」输入框：尺寸与屏蔽界面 / 刷子界面完全一致。 */
+	private static final int FIELD_WIDTH = 140;
+	private static final int FIELD_HEIGHT = 20;
+	private static final int FIELD_MARGIN = 6;
+	/** 输入框上沿：让开标题那一行（标题在 y=6、8 像素高）。 */
+	private static final int FIELD_TOP = 18;
+	/** 说明文字画在输入框右侧，与框留 6 px。 */
+	private static final int FIELD_LABEL_GAP = 6;
+	private static final Component OFFSET_LABEL = Component.literal("偏移时间（秒）");
+	/** 标签颜色：跟界面里的说明文字同一档灰。 */
+	private static final int LABEL_COLOUR = 0xFFD0D0D0;
 
 	/** 每个方位组对应的行车轴：0 北、1 南、2 西、3 东。 */
 	private static final TrafficLightPlan.Axis[] GROUP_AXIS = {
@@ -171,6 +184,8 @@ public class UniversalLightScreen extends Screen {
 	private static boolean offsetEnabled;
 	private static TrafficLightPlan.StraightStyle straightStyle = TrafficLightPlan.StraightStyle.CIRCLE;
 	private static int compactPreset = 1;
+	/** 初始时间偏移（秒）：和当前页号一样按客户端记忆，新建灯时自动带上。 */
+	private static int offsetSeconds;
 
 	static {
 		loadSettings();
@@ -196,6 +211,9 @@ public class UniversalLightScreen extends Screen {
 				compactPreset = Math.min(Math.max(root.get("compact_preset").getAsInt(), 1),
 						MzycTransit.PAGE_STATIC);
 			}
+			if (root.has("offset_seconds")) {
+				offsetSeconds = clampOffset(root.get("offset_seconds").getAsInt());
+			}
 		} catch (IOException | RuntimeException exception) {
 			MzycTransit.LOGGER.warn("读取全能红绿灯界面设置失败，改用默认值", exception);
 		}
@@ -206,6 +224,7 @@ public class UniversalLightScreen extends Screen {
 		root.addProperty("offset_enabled", offsetEnabled);
 		root.addProperty("straight_style", straightStyle.id());
 		root.addProperty("compact_preset", compactPreset);
+		root.addProperty("offset_seconds", offsetSeconds);
 		try {
 			Files.createDirectories(CONFIG_PATH.getParent());
 			Files.writeString(CONFIG_PATH, GSON.toJson(root), StandardCharsets.UTF_8);
@@ -221,6 +240,8 @@ public class UniversalLightScreen extends Screen {
 	/** 打开界面的那个全能方块：只影响悬停提示里显示的方块名，选项与行为完全一致 */
 	private final Block origin;
 	private final List<Tile> compactTiles = new ArrayList<>();
+	/** 左上角的偏移输入框：只在相位 1..5 页存在。 */
+	private EditBox offsetField;
 	/** 按钮回调里改设置，重建推到下一帧开头，避免点击时改动控件列表。 */
 	private boolean needsRebuild;
 
@@ -245,6 +266,22 @@ public class UniversalLightScreen extends Screen {
 	private void rebuildLayout() {
 		this.clearWidgets();
 		this.compactTiles.clear();
+		this.offsetField = null;
+
+		// 左上角的「偏移时间（秒）」：每一页都在、每一页都能输入（相位 6 / 常亮页填了不生效，
+		// 服务端按页号决定收不收）。说明文字画在框右侧（见 render），框内无占位字、悬停不弹提示。
+		{
+			EditBox field = new EditBox(this.font, FIELD_MARGIN, FIELD_TOP, FIELD_WIDTH, FIELD_HEIGHT,
+					OFFSET_LABEL);
+			field.setMaxLength(3);
+			field.setFilter(text -> text.matches("\\d*"));
+			field.setValue(Integer.toString(offsetSeconds));
+			field.setResponder(text -> offsetSeconds = text.isEmpty() ? 0 : clampOffset(Integer.parseInt(text)));
+			this.offsetField = field;
+			this.addRenderableWidget(field);
+			// 输入框刚建出来就拿到焦点，点开界面直接能敲数字（不用先点一下框）
+			this.setInitialFocus(field);
+		}
 
 		// 每个按钮的宽度按它所有可能的文本取最宽的那一个，切换时不改宽度，位置就不会挪
 		int styleWidth = Math.max(56,
@@ -331,16 +368,32 @@ public class UniversalLightScreen extends Screen {
 		return MzycTransit.PAGE_STATIC;
 	}
 
+	/** 只有相位 1..5 的灯吃“初始时间偏移”：相位 6 由按钮触发，常亮灯不走时钟。 */
+	private boolean hasOffsetField() {
+		return compactPreset >= 1 && compactPreset <= TrafficLightPlan.PRESET_COUNT;
+	}
+
+	private static int clampOffset(int seconds) {
+		return Math.max(0, Math.min(
+				com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity.MAX_OFFSET_SECONDS, seconds));
+	}
+
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		this.renderBackground(graphics);
 		if (this.needsRebuild) {
 			this.needsRebuild = false;
 			rebuildLayout();
 		}
-		// 1.20.1 的 Screen#render 不会自动画背景（1.20.4 才会），不手动补一层整个界面是透明的
-		this.renderBackground(graphics);
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawCenteredString(this.font, this.title, this.width / 2, 6, 0xFFFFFFFF);
+
+		// 偏移输入框右侧的说明文字（框内不带占位字，悬停也不弹提示）
+		if (this.offsetField != null) {
+			int labelX = this.offsetField.getX() + FIELD_WIDTH + FIELD_LABEL_GAP;
+			int labelY = this.offsetField.getY() + (FIELD_HEIGHT - 8) / 2;
+			graphics.drawString(this.font, OFFSET_LABEL, labelX, labelY, LABEL_COLOUR, false);
+		}
 
 		Tile hovered = renderCompact(graphics, mouseX, mouseY);
 
@@ -550,7 +603,16 @@ public class UniversalLightScreen extends Screen {
 		buf.writeVarInt(style.ordinal());
 		buf.writeVarInt(variant);
 		buf.writeVarInt(tile.color());
+		// 新建出来的灯直接带上“初始时间偏移”：相位 1..5 才吃，其余页服务端会忽略
+		buf.writeVarInt(hasOffsetField() ? clampOffset(offsetSeconds) : 0);
 		ClientPlayNetworking.send(MzycTransit.REPLACE_LIGHT_CHANNEL, buf);
+	}
+
+	/** 关界面时把偏移秒数记进客户端设置（和“当前页”一样跨启动保留）。 */
+	@Override
+	public void onClose() {
+		saveSettings();
+		super.onClose();
 	}
 
 	/** 空心圆环像素图：按到圆心的距离筛出等比半径区间内的格子。 */
