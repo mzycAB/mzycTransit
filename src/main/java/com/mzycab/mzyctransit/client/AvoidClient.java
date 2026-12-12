@@ -7,6 +7,7 @@ import com.mzycab.mzyctransit.mtr.AvoidServer;
 import com.mzycab.mzyctransit.mtr.AvoidZoneItems;
 import com.mzycab.mzyctransit.net.MzycNetwork;
 import com.mzycab.mzyctransit.traffic.CustomPhaseJunction;
+import com.mzycab.mzyctransit.mtr.SlabNodeSupport;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderType;
@@ -26,6 +27,7 @@ import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -67,6 +69,15 @@ public final class AvoidClient {
 	private static final Map<Integer, State> states = new ConcurrentHashMap<>();
 	/** 灯 → 它参与的链（同一条轨道反向镜像会有两条，取最“红”的那个）。 */
 	private static final Map<Long, List<Integer>> byLight = new ConcurrentHashMap<>();
+	/**
+	 * 已经被避让接管、还没交回的灯：灯 → 接管它的框 id。
+	 *
+	 * <p>接管要<b>锁存到这段避让结束</b>：灯自己的相位中途从绿走到黄 / 红时不能把它踢回相位板，
+	 * 否则读秒读到一半会突然变成黄 / 红，看起来就是“跳色”。</p>
+	 */
+	private static final Map<Long, Integer> zoneHold = new ConcurrentHashMap<>();
+	/** 逐灯连线同样锁存：只要还有一条链在工作就不把灯交回相位板。 */
+	private static final Set<Long> chainHold = ConcurrentHashMap.newKeySet();
 	/** 区域避让：键 = 避让区间 id，值 = {状态, 绿读秒, 红读秒}。 */
 	private static final Map<Integer, byte[]> zones = new ConcurrentHashMap<>();
 	/** 正在连的入口节点（鼠标点下第一个节点时记下，提交 / 换节点 / 取消时更新）。 */
@@ -104,6 +115,8 @@ public final class AvoidClient {
 				// 服务端已经收下这条链：预览线功成身退（没提交的那半截也一并清掉，以服务端为准）
 				pendingEntry = null;
 				pendingLights.clear();
+				// 链表变了：锁存关系作废，下一次渲染重新按“此刻为绿”判
+				chainHold.clear();
 			});
 		});
 
@@ -146,6 +159,8 @@ public final class AvoidClient {
 			states.clear();
 			byLight.clear();
 			zones.clear();
+			zoneHold.clear();
+			chainHold.clear();
 			pendingEntry = null;
 			pendingLights.clear();
 		});
@@ -222,7 +237,7 @@ public final class AvoidClient {
 
 	private static boolean isRailNode(BlockState state) {
 		String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-		return id.equals("mtr:rail") || id.equals("mtr:rail_node");
+		return id.equals("mtr:rail") || id.equals("mtr:rail_node") || SlabNodeSupport.isSlabNodeId(id);
 	}
 
 	private static boolean isLight(BlockState state) {
@@ -240,16 +255,15 @@ public final class AvoidClient {
 	 * @return 非 null 时优先于相位板输出；null = 交回相位板
 	 */
 	public static Display displayAt(BlockPos pos, Display phaseDisplay) {
-		// 区域优先于连线：框里有车进来，框内灯全跟框走，逐灯连线这一段先让位
-		Display zone = zoneDisplayAt(pos);
+		final long key = pos.asLong();
+		// 区域优先于连线
+		Display zone = zoneDisplayAt(pos, phaseDisplay, key);
 		if (zone != null) {
 			return zone;
 		}
-		if (phaseDisplay != null && !phaseDisplay.isGreenFamily()) {
-			return null;
-		}
-		List<Integer> ids = byLight.get(pos.asLong());
+		List<Integer> ids = byLight.get(key);
 		if (ids == null || ids.isEmpty()) {
+			chainHold.remove(key);
 			return null;
 		}
 		Display result = null;
@@ -270,6 +284,11 @@ public final class AvoidClient {
 				};
 			}
 		}
+		if (result != null) {
+			chainHold.add(key);
+		} else {
+			chainHold.remove(key);
+		}
 		return result;
 	}
 
@@ -277,33 +296,63 @@ public final class AvoidClient {
 	 * 区域避让：这盏灯落在某个“正在工作的避让区间”里就按区间的状态亮。
 	 *
 	 * <p>避让区间**完全独立于路口**：只看矩形，不看灯在哪个路口里。框与框重叠时取最“红”的那个；
-	 * 框内相位 1–6 的灯全部参与（不再要求此刻为绿）。</p>
+	 * 同级别时留在原来那个框上，不在重叠框之间来回切色。</p>
+	 *
+	 * <p><b>绿 / 黄只接管此刻本来就绿的灯</b>：那一盏本来在相位板上停红灯的灯，避让期间不会被拉成
+	 * 绿色读秒，它保持自己的红 / 黄不变。真到列车进区间（框变红）时，红是安全信息，框里所有灯
+	 * 一起变红，绿的灯也跟着红。</p>
+	 *
+	 * <p>接管之后锁存到这段避让结束：它自己的相位中途走到黄 / 红也不交回，否则读秒读到一半会被
+	 * 自己相位的颜色顶掉。解除避让（框回到空闲）时立刻交回相位板。</p>
 	 */
-	private static Display zoneDisplayAt(BlockPos pos) {
+	private static Display zoneDisplayAt(BlockPos pos, Display phaseDisplay, long key) {
 		if (zones.isEmpty()) {
+			zoneHold.remove(key);
 			return null;
 		}
-		Display result = null;
-		int best = AvoidServer.STATE_IDLE;
+		final Integer held = zoneHold.get(key);
+		// 一次扫完所有罩着这盏灯、还在工作的框：红 > 黄 > 绿；同级别优先留在原来那个框上
+		int bestState = AvoidServer.STATE_IDLE;
+		int bestId = 0;
+		int bestGreen = 0;
+		int bestRed = 0;
 		for (CustomPhaseJunction.AvoidZone zone : CustomPhaseClientData.zones()) {
 			if (!zone.contains(pos.getX(), pos.getZ())) {
 				continue;
 			}
 			byte[] value = zones.get(zone.id());
-			if (value == null || value[0] == AvoidServer.STATE_IDLE || value[0] <= best) {
+			if (value == null || value[0] == AvoidServer.STATE_IDLE) {
 				continue;
 			}
-			best = value[0];
-			int green = value[1] & 0xFF;
-			int red = value[2] & 0xFF;
-			result = switch (value[0]) {
-				case AvoidServer.STATE_GREEN -> Display.greenWith(Math.max(1, Math.min(10, green)));
-				case AvoidServer.STATE_YELLOW -> Display.YELLOW;
-				case AvoidServer.STATE_RED -> red > 0 ? Display.redWith(red) : Display.RED;
-				default -> null;
-			};
+			// 只有“更红”的框，或者同级别里原来锁着的那个框，才能拿到这盏灯
+			final boolean better = value[0] > bestState
+					|| (value[0] == bestState && held != null && zone.id() == held);
+			if (!better) {
+				continue;
+			}
+			bestState = value[0];
+			bestId = zone.id();
+			bestGreen = value[1] & 0xFF;
+			bestRed = value[2] & 0xFF;
 		}
-		return result;
+		if (bestState == AvoidServer.STATE_IDLE) {
+			// 罩着它的框都交回相位板了：解除锁存
+			zoneHold.remove(key);
+			return null;
+		}
+		// 绿 / 黄阶段：只接管本来就绿的灯（或已经锁存中的灯）。
+		// 本来停红灯的灯保持红，不会被拉成“绿 + 倒计时”；黄同理，保持它自己的颜色。
+		if ((bestState == AvoidServer.STATE_GREEN || bestState == AvoidServer.STATE_YELLOW)
+				&& held == null && phaseDisplay != null && !phaseDisplay.isGreenFamily()) {
+			return null;
+		}
+		zoneHold.put(key, bestId);
+		return switch (bestState) {
+			case AvoidServer.STATE_GREEN -> Display.greenWith(Math.max(1, Math.min(10, bestGreen)));
+			case AvoidServer.STATE_YELLOW -> Display.YELLOW;
+			case AvoidServer.STATE_RED -> bestRed > 0 ? Display.redWith(bestRed) : Display.RED;
+			default -> null;
+		};
 	}
 
 	/** 这盏灯是不是已经连进某条避让链（互斥只到“灯”，节点两边可以共用）。 */
@@ -323,6 +372,11 @@ public final class AvoidClient {
 		}
 		PoseStack worldPose = context.matrixStack();
 		if (worldPose == null) {
+			return;
+		}
+		// 和红绿灯区间线同一套：手上没拿轨道相关物品（连接器 / 移除器 / 刷子 / 信号灯…）就整条隐藏。
+		// 避让工具本身就是信号修改器的复制品，拿起它自然能看见线。
+		if (!StopBindingClient.showsSectionLines()) {
 			return;
 		}
 		Vec3 camera = context.camera().getPosition();

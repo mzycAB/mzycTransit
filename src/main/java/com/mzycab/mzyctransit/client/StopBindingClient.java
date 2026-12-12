@@ -3,6 +3,7 @@ package com.mzycab.mzyctransit.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mzycab.mzyctransit.MzycTransit;
+import com.mzycab.mzyctransit.mtr.SlabNodeSupport;
 import com.mzycab.mzyctransit.block.Display;
 import com.mzycab.mzyctransit.block.GreenFlash;
 import com.mzycab.mzyctransit.block.TrafficLightC3Block;
@@ -48,6 +49,8 @@ public final class StopBindingClient {
 	private static final List<Section> sections = new ArrayList<>();
 	/** 区间折线缓存：key = A ⊕ rot(B)。 */
 	private static final ConcurrentHashMap<Long, float[]> polylines = new ConcurrentHashMap<>();
+	/** 区间线颜色只有连接器色板中的少数固定值，解码一次后复用，避免每帧重复分配数组。 */
+	private static final java.util.Map<Integer, float[]> lineColors = new java.util.HashMap<>();
 
 	/** {@link #offsetLine} 的横移结果缓冲（渲染线程专用，按需扩容）。 */
 	private static float[] shiftedPoints = new float[0];
@@ -86,6 +89,35 @@ public final class StopBindingClient {
 		}
 	}
 
+	/**
+	 * 两份绑定表的轨道端点是不是同一批。
+	 *
+	 * <p>相位同步会重发整份绑定表，但轨道几何没有因此变化；此时必须保留折线缓存，
+	 * 否则每次灯色变化都会在下一帧重新扫描并采样全部 MTR 轨道。</p>
+	 */
+	private static boolean sameRails(List<Section> before, List<Section> after) {
+		if (before.size() != after.size()) {
+			return false;
+		}
+		for (int i = 0; i < before.size(); i++) {
+			Section oldSection = before.get(i);
+			Section newSection = after.get(i);
+			if (!oldSection.nodeA().equals(newSection.nodeA())
+					|| !oldSection.nodeB().equals(newSection.nodeB())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** 手上拿着连接器（主手或副手）时才画区间线与避让线。 */
+	public static boolean showsSectionLines() {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.player == null) {
+			return false;
+		}
+		return showsRails(minecraft.player.getMainHandItem()) || showsRails(minecraft.player.getOffhandItem());
+	}
 	public static void init() {
 		MzycNetwork.registerClient(StopBindingServer.SYNC_CHANNEL, buf -> {
 			int count = buf.readVarInt();
@@ -107,9 +139,14 @@ public final class StopBindingClient {
 				}
 				received.add(new Section(a, b, color, phase, lightsA, lightsB));
 			}
+			// 相位变化只需要更新 Section.phase；轨道端点没变时保留折线缓存。
+			// 只有新区间、删区间或端点改道才重采样，避免灯色一跳就整批重建几何。
+			boolean railsChanged = !sameRails(sections, received);
 			sections.clear();
 			sections.addAll(received);
-			polylines.clear();
+			if (railsChanged) {
+				polylines.clear();
+			}
 		});
 
 		MzycNetwork.registerClient(StopBindingServer.PENDING_CHANNEL, buf -> {
@@ -128,6 +165,9 @@ public final class StopBindingClient {
 			pendingLight = null;
 			pendingB = null;
 			pendingColor = 0;
+			sections.clear();
+			polylines.clear();
+			shiftedPoints = new float[0];
 		});
 
 		MinecraftForge.EVENT_BUS.addListener((PlayerInteractEvent.RightClickBlock event) -> {
@@ -236,7 +276,17 @@ public final class StopBindingClient {
 	/** MTR 的轨道节点方块（注册名 {@code mtr:rail}）。 */
 	private static boolean isRailNode(BlockState state) {
 		String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-		return id.equals("mtr:rail") || id.equals("mtr:rail_node");
+		return id.equals("mtr:rail") || id.equals("mtr:rail_node") || SlabNodeSupport.isSlabNodeId(id);
+	}
+
+	/** 
+	 * 节点在世界里的高度（方块中心）：普通节点 y+0.5，压在半砖上的半砖节点再下沉 0.5 格。
+	 *
+	 * <p>MBM（mzycBetterMTR）只改 MTR 的 RailMath#getPositionY，本模组自己画的线不经过那里，
+	 * 所以这里单独补上，灯到节点的连线才不会飘在轨道上方半格。</p>
+	 */
+	private static float nodeCenterY(BlockPos node) {
+		return node.getY() + 0.5F + SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, node);
 	}
 
 	/** 本模组的红绿灯方块（相位灯 + 静态展示灯；人行灯不参与列车区间，相位 6 的人行灯除外）。 */
@@ -275,6 +325,10 @@ public final class StopBindingClient {
 		// 也可能是不装 MTR 时本模组自己的工具物品 —— 后者既不继承 MTR、Block.byItem 又只是空气，
 		// 靠下面那串类名全都认不出来，线就画不出来。
 		final String ownId = itemId(item);
+		// 隔壁 MBM 的半砖节点物品：它同样是轨道节点，按注册名直接放行
+		if (SlabNodeSupport.isSlabNodeId(ownId)) {
+			return true;
+		}
 		if (ownId.startsWith(CopiedSignalItems.CONNECTOR_PREFIX)
 				|| ownId.startsWith(CopiedSignalItems.REMOVER_PREFIX)) {
 			return true;
@@ -356,8 +410,12 @@ public final class StopBindingClient {
 		}
 		if (built == null || built.length < 6) {
 			built = new float[] {
-					section.nodeA().getX() + 0.5F, section.nodeA().getY() + 0.62F, section.nodeA().getZ() + 0.5F,
-					section.nodeB().getX() + 0.5F, section.nodeB().getY() + 0.62F, section.nodeB().getZ() + 0.5F };
+					section.nodeA().getX() + 0.5F, section.nodeA().getY() + 0.62F
+							+ SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, section.nodeA()),
+					section.nodeA().getZ() + 0.5F,
+					section.nodeB().getX() + 0.5F, section.nodeB().getY() + 0.62F
+							+ SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, section.nodeB()),
+					section.nodeB().getZ() + 0.5F };
 		}
 		polylines.put(key, built);
 		return built;
@@ -388,7 +446,7 @@ public final class StopBindingClient {
 		if (minecraft.player == null || minecraft.level == null) {
 			return;
 		}
-		if (!showsRails(minecraft.player.getMainHandItem()) && !showsRails(minecraft.player.getOffhandItem())) {
+		if (!showsSectionLines()) {
 			return;
 		}
 		if (sections.isEmpty() && pendingLight == null) {
@@ -472,8 +530,10 @@ public final class StopBindingClient {
 		}
 		if (built == null || built.length < 6) {
 			built = new float[] {
-					a.getX() + 0.5F, a.getY() + 0.62F, a.getZ() + 0.5F,
-					b.getX() + 0.5F, b.getY() + 0.62F, b.getZ() + 0.5F };
+					a.getX() + 0.5F, a.getY() + 0.62F + SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, a),
+					a.getZ() + 0.5F,
+					b.getX() + 0.5F, b.getY() + 0.62F + SlabNodeSupport.offsetAtF(Minecraft.getInstance().level, b),
+					b.getZ() + 0.5F };
 		}
 		polylines.put(cacheKey, built);
 		return built;
@@ -601,6 +661,10 @@ public final class StopBindingClient {
 
 	/** 阻塞区间颜色（信号连接器的染色）；未知时用中性灰。 */
 	private static float[] rgbOf(int color) {
+		return lineColors.computeIfAbsent(color, StopBindingClient::decodeRgb);
+	}
+
+	private static float[] decodeRgb(int color) {
 		if (color == 0) {
 			return new float[] { 0.72F, 0.74F, 0.78F };
 		}
@@ -658,7 +722,7 @@ public final class StopBindingClient {
 			BlockPos node, float[] rgb) {
 		line(buffer, pose, camera, rgb[0], rgb[1], rgb[2], 0.8F,
 				light.getX() + 0.5F, light.getY() + 0.5F, light.getZ() + 0.5F,
-				node.getX() + 0.5F, node.getY() + 0.5F, node.getZ() + 0.5F);
+				node.getX() + 0.5F, nodeCenterY(node), node.getZ() + 0.5F);
 	}
 
 	private static void line(VertexConsumer buffer, PoseStack.Pose pose, Vec3 camera, float r, float g, float b,

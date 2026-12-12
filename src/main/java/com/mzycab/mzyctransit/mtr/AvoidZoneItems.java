@@ -30,9 +30,4 @@ public final class AvoidZoneItems {
 		MzycTransit.registerItem(CONNECTOR_ID, CONNECTOR);
 		MzycTransit.registerItem(REMOVER_ID, REMOVER);
 	}
-
-	/** 这一叠是不是避让区间创建器 / 移除器（按物品对象判断，不碰 MTR 的任何类型）。 */
-	public static boolean isTool(ItemStack stack) {
-		return !stack.isEmpty() && (stack.is(CONNECTOR) || stack.is(REMOVER));
-	}
 }
