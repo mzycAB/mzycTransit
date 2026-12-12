@@ -4,7 +4,6 @@ import com.mzycab.mzyctransit.MzycTransit;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 
 /**
  * 避让区间创建器 / 移除器。
@@ -30,10 +29,5 @@ public final class AvoidZoneItems {
 	public static void register() {
 		Registry.register(BuiltInRegistries.ITEM, MzycTransit.id(CONNECTOR_ID), CONNECTOR);
 		Registry.register(BuiltInRegistries.ITEM, MzycTransit.id(REMOVER_ID), REMOVER);
-	}
-
-	/** 这一叠是不是避让区间创建器 / 移除器（按物品对象判断，不碰 MTR 的任何类型）。 */
-	public static boolean isTool(ItemStack stack) {
-		return !stack.isEmpty() && (stack.is(CONNECTOR) || stack.is(REMOVER));
 	}
 }
