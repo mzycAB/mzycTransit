@@ -51,6 +51,11 @@ public final class CustomPhaseClientData {
 		return data.junctions();
 	}
 
+	/** 本维度的避让区间（独立于路口的一级对象）。 */
+	public static List<CustomPhaseJunction.AvoidZone> zones() {
+		return data.zones();
+	}
+
 	public static CustomPhaseData data() {
 		return data;
 	}
@@ -93,6 +98,32 @@ public final class CustomPhaseClientData {
 
 	public static void sendDelete(int id) {
 		send(CustomPhaseNetworking.OP_DELETE, null, id);
+	}
+
+	// ---------------------------------------------------------------- 避让区间（不挂路口）
+
+	public static void sendZoneCreate(CustomPhaseJunction.AvoidZone zone) {
+		sendZone(CustomPhaseNetworking.OP_ZONE_CREATE, zone);
+	}
+
+	public static void sendZoneUpdate(CustomPhaseJunction.AvoidZone zone) {
+		sendZone(CustomPhaseNetworking.OP_ZONE_UPDATE, zone);
+	}
+
+	public static void sendZoneDelete(int id) {
+		FriendlyByteBuf buf = PacketByteBufs.create();
+		buf.writeVarInt(CustomPhaseNetworking.OP_ZONE_DELETE);
+		buf.writeVarInt(id);
+		ClientPlayNetworking.send(
+				com.mzycab.mzyctransit.net.RawPayload.of(CustomPhaseNetworking.ACTION_CHANNEL, buf));
+	}
+
+	private static void sendZone(int op, CustomPhaseJunction.AvoidZone zone) {
+		FriendlyByteBuf buf = PacketByteBufs.create();
+		buf.writeVarInt(op);
+		zone.write(buf);
+		ClientPlayNetworking.send(
+				com.mzycab.mzyctransit.net.RawPayload.of(CustomPhaseNetworking.ACTION_CHANNEL, buf));
 	}
 
 	private static void send(int op, CustomPhaseJunction junction, int id) {

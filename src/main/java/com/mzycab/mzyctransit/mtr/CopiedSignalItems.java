@@ -48,6 +48,9 @@ public final class CopiedSignalItems {
 	/** 复制品移除器的注册名前缀（后接颜色名）。 */
 	public static final String REMOVER_PREFIX = MzycTransit.MOD_ID + ":signal_remover_";
 
+	/** 橙色在 MTR 的 {@code COLORS} / 染料表里的序号（避让工具用它，轨道区间就是橙色）。 */
+	public static final int ORANGE_COLOUR = 1;
+
 	/** MTR 1.20 系：{@code org.mtr.mod.item.ItemSignalModifier(boolean, int, ItemSettings)}。 */
 	private static final int FLAVOUR_MTR_MOD = 4;
 	/** MTR 1.21 系：{@code org.mtr.item.ItemSignalModifier(boolean, int, Item.Properties)}。 */
@@ -128,6 +131,23 @@ public final class CopiedSignalItems {
 		} catch (Throwable ignored) {
 			return null;
 		}
+	}
+
+	/**
+	 * 造一件指定颜色的复制品（避让区间那两件走这里，颜色取橙色）。
+	 *
+	 * <p>和白色那一套一样：有可用的 MTR 物品类就用它，点两个轨道节点就能建 / 拆一段 MTR 的
+	 * 橙色信号区间，手持时也有 MTR 的节点与轨道叠加层；没有就退化成同 id 的本模组工具。</p>
+	 */
+	public static Item createModifier(boolean connector, int slot) {
+		Item item = null;
+		try {
+			item = createMtrItem(detectFlavour(), connector, slot);
+		} catch (Throwable thrown) {
+			MzycTransit.LOGGER.error("创建" + (connector ? "连接器" : "移除器") + "复制品失败（颜色 "
+					+ slot + "），改用本模组工具", thrown);
+		}
+		return item != null ? item : new Item(new Item.Properties().stacksTo(1));
 	}
 
 	/** 造一件物品：MTR 版失败就退化成同 id 的本模组工具（右键由本模组自己的监听器处理）。 */

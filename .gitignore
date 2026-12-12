@@ -78,3 +78,9 @@ crash-reports/
 *.tmp
 Thumbs.db
 desktop.ini
+
+# gradle 本机设置与额外缓存（都能不联网再生，不进仓库）
+local.properties
+.gradle-cache/
+.kotlin/
+.gradle-user-home/

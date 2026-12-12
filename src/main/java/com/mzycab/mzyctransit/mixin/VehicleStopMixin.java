@@ -64,6 +64,12 @@ public class VehicleStopMixin {
 	private void mzyctransit$stopAtEntry(int index, double progress, double extra, ObjectArrayList<?> blocked,
 			boolean flag1, boolean flag2, CallbackInfoReturnable<Double> cir) {
 		try {
+			// 避让区间：先报点（和红绿灯区间无关，快照为空也要跑），再做停车判定
+			com.mzycab.mzyctransit.mtr.AvoidObserver.observe((org.mtr.core.data.Vehicle) (Object) this, index, progress);
+		} catch (Throwable ignored) {
+			// 避让出任何问题都不影响原有的红灯停车逻辑
+		}
+		try {
 			long[] snapshot = StopBlocking.snapshot();
 			if (snapshot.length == 0) {
 				return;

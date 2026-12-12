@@ -31,6 +31,7 @@ public class MzycTransitClient implements ClientModInitializer {
 		// 石斧右键运作中的红绿灯 / 右转控制牌：打开封灯界面（纯客户端）
 		MzycTransit.BAN_LIGHT_SCREEN_OPENER = MzycTransitClient::openBanScreen;
 		CustomPhaseClientData.init();
+		AvoidClient.init();
 		com.mzycab.mzyctransit.client.phase6.Phase6ClientData.init();
 		// 灯头破坏碎屑：客户端工厂直接 new TerrainParticle，绕开原版
 		// TerrainParticle$Provider 里对 noTerrainParticles 标记的拒收检查。

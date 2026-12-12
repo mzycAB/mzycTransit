@@ -4,6 +4,7 @@
   "package": "com.mzycab.mzyctransit.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "VehicleAccess",
     "VehicleStopMixin"
   ],
   "injectors": {
