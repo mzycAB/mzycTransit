@@ -40,6 +40,8 @@ import java.util.Set;
  */
 public final class CustomPhaseJunction {
 	public static final int MAX_PHASES = 24;
+	/** 单个路口最多几个避让区间；网络与存档都按这个上限截断。 */
+	public static final int MAX_AVOID_ZONES = 16;
 	public static final int MIN_SECONDS = 1;
 	public static final int MAX_SECONDS = 600;
 
@@ -150,6 +152,121 @@ public final class CustomPhaseJunction {
 			copy.red.addAll(this.red);
 			copy.off.addAll(this.off);
 			return copy;
+		}
+	}
+
+	/**
+	 * 路口里的「避让区间」：一块带名字与颜色的矩形。
+	 *
+	 * <p>判定口径（用户定）：一条避让链的<b>入口节点与出口节点都落在框内</b>才算命中这个框；
+	 * 命中后框内<b>此刻为绿</b>的灯（含相位 6）按避让时序走，红 / 黄 / 关的灯保持自身，
+	 * 逐灯连线让位（区域优先于连线）。</p>
+	 */
+	public static final class AvoidZone {
+		private int id;
+		private String name;
+		private int color;
+		private int minX;
+		private int minZ;
+		private int maxX;
+		private int maxZ;
+
+		public AvoidZone(int id, String name, int color, int x1, int z1, int x2, int z2) {
+			this.id = id;
+			this.name = name == null ? "" : name;
+			this.color = color & 0xFFFFFF;
+			setRect(x1, z1, x2, z2);
+		}
+
+		public int id() {
+			return this.id;
+		}
+
+		public void setId(int id) {
+			this.id = id;
+		}
+
+		public String name() {
+			return this.name;
+		}
+
+		public void setName(String name) {
+			this.name = name == null ? "" : name;
+		}
+
+		public int color() {
+			return this.color;
+		}
+
+		public void setColor(int color) {
+			this.color = color & 0xFFFFFF;
+		}
+
+		public int minX() {
+			return this.minX;
+		}
+
+		public int minZ() {
+			return this.minZ;
+		}
+
+		public int maxX() {
+			return this.maxX;
+		}
+
+		public int maxZ() {
+			return this.maxZ;
+		}
+
+		public void setRect(int x1, int z1, int x2, int z2) {
+			this.minX = Math.min(x1, x2);
+			this.maxX = Math.max(x1, x2);
+			this.minZ = Math.min(z1, z2);
+			this.maxZ = Math.max(z1, z2);
+		}
+
+		public boolean contains(int x, int z) {
+			return x >= this.minX && x <= this.maxX && z >= this.minZ && z <= this.maxZ;
+		}
+
+		public boolean contains(int x1, int z1, int x2, int z2) {
+			return contains(x1, z1) && contains(x2, z2);
+		}
+
+		public AvoidZone copy() {
+			return new AvoidZone(this.id, this.name, this.color, this.minX, this.minZ, this.maxX, this.maxZ);
+		}
+
+		public void write(FriendlyByteBuf buf) {
+			buf.writeVarInt(this.id);
+			buf.writeUtf(this.name, 64);
+			buf.writeInt(this.color);
+			buf.writeInt(this.minX);
+			buf.writeInt(this.minZ);
+			buf.writeInt(this.maxX);
+			buf.writeInt(this.maxZ);
+		}
+
+		public static AvoidZone read(FriendlyByteBuf buf) {
+			return new AvoidZone(buf.readVarInt(), buf.readUtf(64), buf.readInt(),
+					buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt());
+		}
+
+		public CompoundTag save() {
+			CompoundTag tag = new CompoundTag();
+			tag.putInt("id", this.id);
+			tag.putString("name", this.name);
+			tag.putInt("color", this.color);
+			tag.putInt("minX", this.minX);
+			tag.putInt("minZ", this.minZ);
+			tag.putInt("maxX", this.maxX);
+			tag.putInt("maxZ", this.maxZ);
+			return tag;
+		}
+
+		public static AvoidZone load(CompoundTag tag) {
+			return new AvoidZone(tag.getInt("id"), tag.getString("name"), tag.getInt("color"),
+					tag.getInt("minX"), tag.getInt("minZ"), tag.getInt("maxX"), tag.getInt("maxZ"));
 		}
 	}
 

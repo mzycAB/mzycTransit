@@ -13,13 +13,19 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 
 /**
- * 红绿灯刷子界面：正中间一个输入框，改这一组相位 6 灯的人行绿灯时长（秒）。
+ * 人行绿灯时长界面：红绿灯刷子右键手动按钮、或这一组的任意一盏相位 6 灯时打开，
+ * 正中间一个输入框，改这一组的人行绿灯时长（秒）。
  *
- * <p>刷子点到哪一盏相位 6 的灯、或这一组的按钮都行，同组的灯会自动一起改，因为时长存在“按钮分组”上。
- * 确定后把秒数发给服务端，服务端只保底 3 秒、不设上限，再写存档并整表同步。</p>
+ * <p>界面拿到的是被右键的位置，先换成“这一组的按钮”，确定后只报这个按钮：服务端按按钮找组，
+ * 所以这一组连在一起的灯全部一起改，同一盏灯如果再被别的组连过，别的组一概不动。</p>
+ *
+ * <p>服务端只保底 3 秒、不设上限，写存档后整表同步。</p>
  */
 public class Phase6TimeScreen extends Screen {
+	/** 被右键的位置（灯或按钮），只用来查它属于哪一组。 */
 	private final BlockPos pos;
+	/** 真正要改的那一组：这一组的按钮位置。服务端只按按钮找组，所以只会改这一组。 */
+	private final BlockPos target;
 	private EditBox field;
 	private int seconds;
 
@@ -27,6 +33,8 @@ public class Phase6TimeScreen extends Screen {
 		super(Component.literal("人行红绿灯绿灯时间"));
 		this.pos = pos;
 		Phase6ClientData.Group group = Phase6ClientData.groupAt(pos);
+		// 右键的是灯就换成这一组的按钮，别的组即使也连了这盏灯，一概不动
+		this.target = group == null ? pos : group.button();
 		int ticks = group == null ? Phase6Sequence.DEFAULT_PED_GREEN_TICKS : group.pedGreenTicks();
 		this.seconds = ticks / 20;
 	}
@@ -49,7 +57,9 @@ public class Phase6TimeScreen extends Screen {
 	private void apply() {
 		int value = parse();
 		FriendlyByteBuf buf = PacketByteBufs.create();
-		buf.writeBlockPos(this.pos);
+		// 只报这一组的按钮位置：服务端按“哪一组包含这个位置”找组，按钮只属于自己那一组，
+		// 于是同一条线连起来的灯一起改，别的组不动
+		buf.writeBlockPos(this.target);
 		buf.writeVarInt(value);
 		ClientPlayNetworking.send(Phase6Server.SET_TIME_CHANNEL, buf);
 		this.onClose();

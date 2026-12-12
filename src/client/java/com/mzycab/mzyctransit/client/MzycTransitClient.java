@@ -27,8 +27,10 @@ public class MzycTransitClient implements ClientModInitializer {
 		MzycTransit.UNIVERSAL_SCREEN_OPENER = MzycTransitClient::openUniversalScreen;
 		// 自定义相位板：右键打开路口/相位编辑界面；同步通道在这里登记。
 		MzycTransit.CUSTOM_PHASE_SCREEN_OPENER = MzycTransitClient::openCustomPhaseScreen;
-		// 红绿灯刷子：右键相位 6 的灯打开人行绿灯时长界面
+		// 人行绿灯时长界面：红绿灯刷子右键手动按钮打开
 		MzycTransit.PHASE6_SCREEN_OPENER = MzycTransitClient::openPhase6Screen;
+		// 屏蔽红绿灯界面：石斧右键运作中的红绿灯打开
+		MzycTransit.BAN_LIGHT_SCREEN_OPENER = MzycTransitClient::openBanScreen;
 		CustomPhaseClientData.init();
 		com.mzycab.mzyctransit.client.phase6.Phase6ClientData.init();
 		// 灯头破坏碎屑：客户端工厂直接 new TerrainParticle，绕开原版
@@ -42,6 +44,8 @@ public class MzycTransitClient implements ClientModInitializer {
 		// 灯镜 / 箭头 / 数码管 改为按相位实时绘制的薄片：
 		// 相位在客户端用世界时钟现算，方块状态只区分亮/灭，因此每秒跳数字不会重建区块网格。
 		BlockEntityRendererRegistry.register(MzycTransit.TRAFFIC_LIGHT_DISPLAY_BE, TrafficLightDisplayRenderer::new);
+		// 右转控制牌：牌体是普通方块模型，「右转控制」四个字是自发光薄片（与灯面同一套管线）。
+		BlockEntityRendererRegistry.register(MzycTransit.RIGHT_TURN_CONTROL_SIGN_BE, RightTurnControlSignRenderer::new);
 
 		// 全部动态竖向红绿灯（圆形版与箭头版）的灯腔都是透明开孔，外壳贴图带透明像素，
 		// 需要 cutout 渲染层；其余贴图都不透明，走 cutout 与走 solid 视觉完全一致。
@@ -97,10 +101,23 @@ public class MzycTransitClient implements ClientModInitializer {
 		// 红绿灯阻塞区间：旁听本模组复制的信号连接器/移除器的右键，以及服务端推下来的绑定同步与绘制。
 		// （MTR 原版的连接器/移除器不再被旁听，点红绿灯没有任何反应。）
 		StopBindingClient.init();
+		// 避让区间：链的橙 / 蓝线、临时压过相位板的灯面
+		AvoidClient.init();
+
+		// 单人暂停标志：暂停时 IntegratedServer.tickServer 会直接 return，服务端 tick 事件根本不触发，
+		// 所以暂停状态只能由客户端每 tick 推一次。`isPaused()` 只在“单人且停住世界”时为 true，
+		// 联机与 LAN 房主恒为 false，正好是“单人游戏暂停”的语义。
+		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(
+				client -> com.mzycab.mzyctransit.mtr.StopBlocking.setPaused(client.isPaused()));
 
 		// 复制品的“已选中”模型：MTR 基类点第一个节点时会把该点写进物品自己的 pos 标签，
 		// 模型据此切到 _selected 版本，这里补上同一个谓词（没装 MTR 时物品列表为空，直接跳过）。
-		for (net.minecraft.world.item.Item item : CopiedSignalItems.all()) {
+		// 避让工具也是同一套复制品（橙色），一并在内。
+		java.util.List<net.minecraft.world.item.Item> signalItems =
+				new java.util.ArrayList<>(CopiedSignalItems.all());
+		signalItems.add(com.mzycab.mzyctransit.mtr.AvoidZoneItems.CONNECTOR);
+		signalItems.add(com.mzycab.mzyctransit.mtr.AvoidZoneItems.REMOVER);
+		for (net.minecraft.world.item.Item item : signalItems) {
 			net.minecraft.client.renderer.item.ItemProperties.register(item,
 					new net.minecraft.resources.ResourceLocation("mtr", "selected"),
 					(stack, level, entity, seed) -> {
@@ -140,9 +157,9 @@ public class MzycTransitClient implements ClientModInitializer {
 	}
 
 	/**
-	 * 打开红绿灯刷子界面（相位 6 的人行绿灯时长）。
+	 * 打开人行绿灯时长界面（红绿灯刷子右键手动按钮）。
 	 *
-	 * @param pos 被右键的相位 6 灯位置
+	 * @param pos 被右键的按钮位置（这一组的记录点）
 	 * @return 界面是否成功打开
 	 */
 	public static boolean openPhase6Screen(BlockPos pos) {
@@ -155,7 +172,28 @@ public class MzycTransitClient implements ClientModInitializer {
 			minecraft.setScreen(screen);
 			return minecraft.screen == screen;
 		} catch (RuntimeException exception) {
-			MzycTransit.LOGGER.warn("打开红绿灯刷子界面失败", exception);
+			MzycTransit.LOGGER.warn("打开人行绿灯时长界面失败", exception);
+			return false;
+		}
+	}
+
+	/**
+	 * 打开屏蔽红绿灯界面（石斧右键运作中的红绿灯）。
+	 *
+	 * @param pos 被右键的红绿灯位置
+	 * @return 界面是否成功打开
+	 */
+	public static boolean openBanScreen(BlockPos pos) {
+		try {
+			Minecraft minecraft = Minecraft.getInstance();
+			if (minecraft == null || minecraft.player == null || minecraft.level == null) {
+				return false;
+			}
+			Screen screen = new BanLightScreen(pos);
+			minecraft.setScreen(screen);
+			return minecraft.screen == screen;
+		} catch (RuntimeException exception) {
+			MzycTransit.LOGGER.warn("打开屏蔽红绿灯界面失败", exception);
 			return false;
 		}
 	}

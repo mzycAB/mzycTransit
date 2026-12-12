@@ -67,11 +67,6 @@ public enum Display implements StringRepresentable {
 		return REDS[15 - count];
 	}
 
-	/** 点亮形态（黄灯/绿灯/红灯，含倒计时）提供 15 级亮度。 */
-	public boolean isLit() {
-		return this != OFF;
-	}
-
 	@Override
 	public String getSerializedName() {
 		return this.name;

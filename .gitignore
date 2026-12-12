@@ -5,6 +5,11 @@ build/
 out/
 classes/
 
+# gradle 本机设置（JDK / SDK 路径，不进仓库）
+
+local.properties
+.gradle-cache/
+
 # eclipse
 
 *.launch
@@ -63,3 +68,35 @@ logs/
 
 /libs/
 
+# forge
+
+.mcp/
+run-*/
+crash-reports/
+
+# 打补丁 / 改模型脚本留下的临时与备份文件
+
+*.bak
+*.orig
+*.rej
+*.tmp
+Thumbs.db
+desktop.ini
+
+# kotlin（Gradle Kotlin DSL / KGP 的本地缓存与编译产物）
+
+.kotlin/
+
+
+# 其他 IDE / 编辑器的本地状态（不进仓库）
+.nb-gradle/
+.vs/
+.fleet/
+*.iml.bak
+
+# gradle 本机设置与额外缓存（都能不联网再生，不进仓库）
+.gradle-user-home/
+
+# python 虚拟环境（tools 下的辅助脚本用）
+venv/
+.venv/
