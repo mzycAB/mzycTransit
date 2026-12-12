@@ -45,6 +45,7 @@ public class MzycTransitClient {
 		// 红绿灯阻塞区间：旁听本模组复制的信号连接器/移除器的右键，以及服务端推下来的绑定同步与绘制。
 		// （MTR 原版的连接器/移除器不再被旁听，点红绿灯没有任何反应。）
 		StopBindingClient.init();
+		AvoidClient.init();
 
 		modBus.addListener(MzycTransitClient::onRegisterParticleProviders);
 		modBus.addListener(MzycTransitClient::onRegisterRenderers);

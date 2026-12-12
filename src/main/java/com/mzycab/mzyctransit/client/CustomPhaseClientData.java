@@ -5,6 +5,7 @@ import com.mzycab.mzyctransit.traffic.CustomPhaseData;
 import com.mzycab.mzyctransit.traffic.CustomPhaseJunction;
 import com.mzycab.mzyctransit.traffic.CustomPhaseNetworking;
 import com.mzycab.mzyctransit.net.MzycNetwork;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -32,9 +33,11 @@ public final class CustomPhaseClientData {
 			String dim = buf.readUtf(128);
 			ResourceLocation dimId = ResourceLocation.tryParse(dim);
 			CustomPhaseData incoming = CustomPhaseData.read(buf);
-			dimension = dimId;
-			data = incoming;
-			revision++;
+			net.minecraft.client.Minecraft.getInstance().execute(() -> {
+				dimension = dimId;
+				data = incoming;
+				revision++;
+			});
 		});
 	}
 
@@ -44,6 +47,11 @@ public final class CustomPhaseClientData {
 
 	public static List<CustomPhaseJunction> junctions() {
 		return data.junctions();
+	}
+
+	/** 本维度的避让区间（独立于路口的一级对象）。 */
+	public static List<CustomPhaseJunction.AvoidZone> zones() {
+		return data.zones();
 	}
 
 	public static CustomPhaseData data() {
@@ -88,6 +96,30 @@ public final class CustomPhaseClientData {
 
 	public static void sendDelete(int id) {
 		send(CustomPhaseNetworking.OP_DELETE, null, id);
+	}
+
+	// ---------------------------------------------------------------- 避让区间（不挂路口）
+
+	public static void sendZoneCreate(CustomPhaseJunction.AvoidZone zone) {
+		sendZone(CustomPhaseNetworking.OP_ZONE_CREATE, zone);
+	}
+
+	public static void sendZoneUpdate(CustomPhaseJunction.AvoidZone zone) {
+		sendZone(CustomPhaseNetworking.OP_ZONE_UPDATE, zone);
+	}
+
+	public static void sendZoneDelete(int id) {
+		FriendlyByteBuf buf = MzycNetwork.buf();
+		buf.writeVarInt(CustomPhaseNetworking.OP_ZONE_DELETE);
+		buf.writeVarInt(id);
+		MzycNetwork.sendToServer(CustomPhaseNetworking.ACTION_CHANNEL, buf);
+	}
+
+	private static void sendZone(int op, CustomPhaseJunction.AvoidZone zone) {
+		FriendlyByteBuf buf = MzycNetwork.buf();
+		buf.writeVarInt(op);
+		zone.write(buf);
+		MzycNetwork.sendToServer(CustomPhaseNetworking.ACTION_CHANNEL, buf);
 	}
 
 	private static void send(int op, CustomPhaseJunction junction, int id) {

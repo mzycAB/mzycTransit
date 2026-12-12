@@ -494,6 +494,21 @@
     "state=d01,facing=west": {
       "model": "mzyctransit:block/r2_display/seg_01",
       "y": 270
+    },
+    "state=s88,facing=north": {
+      "model": "mzyctransit:block/r2_display/seg_88"
+    },
+    "state=s88,facing=east": {
+      "model": "mzyctransit:block/r2_display/seg_88",
+      "y": 90
+    },
+    "state=s88,facing=south": {
+      "model": "mzyctransit:block/r2_display/seg_88",
+      "y": 180
+    },
+    "state=s88,facing=west": {
+      "model": "mzyctransit:block/r2_display/seg_88",
+      "y": 270
     }
   }
 }

@@ -98,8 +98,8 @@ public final class TrafficLightPlan {
 	 * （见 {@code StopBindingServer#lightPhase}）。</p>
 	 */
 	public static final int FLASHING_PRESET = 5;
-	private static final int FLASH_ON_TICKS = 20;
-	private static final int FLASH_PERIOD_TICKS = 40;
+	public static final int FLASH_ON_TICKS = 20;
+	public static final int FLASH_PERIOD_TICKS = 40;
 
 	/** 相位段时长（tick，20 tick = 1 秒）：直行绿 26 秒、左转绿 11 秒，黄灯一律 3 秒。 */
 	private static final int YELLOW_TICKS = 60;

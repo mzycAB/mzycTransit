@@ -10,6 +10,7 @@ import com.mzycab.mzyctransit.traffic.CustomPhaseJunction;
 import net.minecraftforge.fml.ModList;
 import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.gui.GuiComponent;
 import static com.mzycab.mzyctransit.client.GuiCompat.*;
 import static com.mzycab.mzyctransit.client.ButtonCompat.builder;
 import net.minecraft.client.gui.components.Button;
@@ -19,6 +20,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.TextComponent;
+import net.minecraft.network.chat.TranslatableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -61,6 +63,18 @@ public class CustomPhaseDashboardScreen extends Screen {
 	private static final int POPUP_WIDTH = 62;
 	private static final int POPUP_ROW = 18;
 	private static final int POPUP_ROWS = 4;
+	/**
+	 * 灯态菜单的默认顺序：绿 / 红 / 闪 / 关。
+	 *
+	 * <p>如果这盏灯在当前相位里本来就是绿，说明玩家多半是来把它改掉的，
+	 * 于是把「红」提到第一项（红 / 绿 / 闪 / 关），少点一格。</p>
+	 */
+	private static final int[] POPUP_ORDER_DEFAULT = {
+			CustomPhaseJunction.LIGHT_GREEN, CustomPhaseJunction.LIGHT_RED,
+			CustomPhaseJunction.LIGHT_FLASH, CustomPhaseJunction.LIGHT_OFF };
+	private static final int[] POPUP_ORDER_RED_FIRST = {
+			CustomPhaseJunction.LIGHT_RED, CustomPhaseJunction.LIGHT_GREEN,
+			CustomPhaseJunction.LIGHT_FLASH, CustomPhaseJunction.LIGHT_OFF };
 
 	private static final int SCAN_HALF = 128;
 	private static final int NEARBY_HALF = 48;
@@ -68,10 +82,37 @@ public class CustomPhaseDashboardScreen extends Screen {
 	private static final double SCALE_LOWER_LIMIT = 0.0078125D;
 	private static final double SCALE_UPPER_LIMIT = 64.0D;
 
-	private static final boolean MTR_LOADED = ModList.get().isLoaded("mtr");
+	/**
+	 * 地图上画路口名字的最低门槛（屏幕像素）：路口地框在屏幕上最长的那一边不足这么多像素就不画名字。
+	 *
+	 * <p>口径照 MTR 的地图（{@code WidgetMap.canDrawAreaText}：{@code scale >= 80 / max(宽, 深)}），
+	 * 缩得太小的时候名字会挤成一团，索性只留色块。想更早 / 更晚显示名字就改这一个数。</p>
+	 */
+	private static final double MAP_LABEL_MIN_PIXELS = 80.0D;
 
-	private static final ResourceLocation ICON_FIND = icon("icon_find");
-	private static final ResourceLocation ICON_FIND_HOVERED = icon("icon_find_highlighted");
+	private static final boolean MTR_LOADED = ModList.get().isLoaded("mtr");
+	/**
+	 * MTR 4.x 才有的核心包（{@code org.mtr.core.*}）。1.20.1 上还可能装 MTR 3.2.2，
+	 * 那一版没有这个包，站台/车站数据无从取起，直接不画、不排序，免得开面板时抛
+	 * {@code NoClassDefFoundError}。
+	 */
+	/** 装了 MTR4 才有的那套站台数据（org.mtr.core）；MTR3 用的是下面这条 MTR3 判断。 */
+
+	private static boolean hasClass(String name) {
+		try {
+			Class.forName(name, false, CustomPhaseDashboardScreen.class.getClassLoader());
+			return true;
+		} catch (Throwable ignored) {
+			return false;
+		}
+	}
+
+	private static final ResourceLocation ICON_FOCUS = icon("icon_focus");
+	private static final ResourceLocation ICON_FOCUS_HOVERED = icon("icon_focus_highlighted");
+	private static final ResourceLocation ICON_UP = icon("icon_up");
+	private static final ResourceLocation ICON_UP_HOVERED = icon("icon_up_highlighted");
+	private static final ResourceLocation ICON_DOWN = icon("icon_down");
+	private static final ResourceLocation ICON_DOWN_HOVERED = icon("icon_down_highlighted");
 	private static final ResourceLocation ICON_DRAW_AREA = icon("icon_draw_area");
 	private static final ResourceLocation ICON_DRAW_AREA_HOVERED = icon("icon_draw_area_highlighted");
 	private static final ResourceLocation ICON_EDIT = icon("icon_edit");
@@ -93,21 +134,35 @@ public class CustomPhaseDashboardScreen extends Screen {
 		/** 二级：新建相位 */
 		CREATE_PHASE,
 		/** 二级：编辑相位 */
-		EDIT_PHASE
+		EDIT_PHASE,
+		/** 一级：避让区间列表（所有路口的避让区间都列在这里） */
+		AVOID_ZONES,
+		/** 一级：正在地图上划避让区间 */
+		DRAW_AVOID,
+		/** 一级：编辑避让区间的名字 / 颜色 */
+		EDIT_AVOID
 	}
 
 	private record LightMark(int x, int y, int z, Direction facing, TrafficLightPlan.Function function,
 			TrafficLightC3Block block, boolean pedestrian) {
 	}
 
-	private record Entry(long junctionId, int phaseIndex, String label, int color, boolean junction) {
+	/**
+	 * 列表里的一行。
+	 *
+	 * @param junctionId 路口行 = 自己的 id；相位行 / 避让行 = 0（避让区间独立，不挂路口）
+	 * @param phaseIndex 相位行 = 相位下标；避让行 = 避让区间下标；路口行 = -1
+	 */
+	private record Entry(long junctionId, int phaseIndex, String label, int color, boolean junction, boolean avoid) {
 	}
 
 	private final BlockPos boardPos;
 	private Mode mode = Mode.JUNCTIONS;
 
 	private final MapTerrain terrain = new MapTerrain();
-	private Button tabJunctions;
+	/** 顶部两个页签：「相位」（原「路口」）与「避让」。 */
+	private Button tabPhases;
+	private Button tabAvoid;
 	private Button buttonAdd;
 	private Button buttonDone;
 	private Button buttonCancel;
@@ -125,6 +180,12 @@ public class CustomPhaseDashboardScreen extends Screen {
 	private boolean draftExisting;
 	private CustomPhaseJunction selected;
 	private CustomPhaseJunction.Phase phaseDraft;
+	/** 正在新建 / 编辑的避让区间草稿。 */
+	private CustomPhaseJunction.AvoidZone avoidDraft;
+	/** 草稿对应的避让区间下标（-1 = 新建）。 */
+	private int avoidIndex = -1;
+	/** 当前弹出菜单的行顺序（见 {@link #POPUP_ORDER_DEFAULT}）。 */
+	private int[] popupOrder = POPUP_ORDER_DEFAULT;
 	private int phaseIndex = -1;
 	private int color = DEFAULT_COLOR;
 	private boolean hasRect;
@@ -133,6 +194,11 @@ public class CustomPhaseDashboardScreen extends Screen {
 	private int dragStartZ;
 	private int dragEndX;
 	private int dragEndZ;
+	/** 编辑避让区间前它原来的框：在图上只是点了一下（没拖动）就恢复它，别把框缩成 1 格。 */
+	private int avoidEditFromX;
+	private int avoidEditFromZ;
+	private int avoidEditToX;
+	private int avoidEditToZ;
 
 	private boolean pressInMap;
 	private boolean pressDragged;
@@ -164,6 +230,8 @@ public class CustomPhaseDashboardScreen extends Screen {
 	private final List<Entry> entries = new ArrayList<>();
 	private long listSignature = Long.MIN_VALUE;
 	private String listSignatureMode = "";
+	/** MTR 站台表的指纹（站台数 / 线路数 / 每条线的站数），变了就重排列表；没装 MTR 时恒为 0。 */
+	private long platformSignature = Long.MIN_VALUE;
 	private int page;
 	private int totalPages = 1;
 	private int hoverRow = -1;
@@ -172,6 +240,8 @@ public class CustomPhaseDashboardScreen extends Screen {
 	public CustomPhaseDashboardScreen(BlockPos boardPos) {
 		super(new TextComponent("自定义相位"));
 		this.boardPos = boardPos;
+		// 每次打开都从「相位」页开始
+		this.mode = Mode.JUNCTIONS;
 		final LocalPlayer player = Minecraft.getInstance().player;
 		if (player != null) {
 			this.centerX = player.getX();
@@ -190,8 +260,11 @@ public class CustomPhaseDashboardScreen extends Screen {
 		final int height = this.height;
 		final int bottomRow = height - 20;
 
-		this.tabJunctions = this.addRenderableWidget(builder(new TextComponent("路口"),
-				button -> this.switchTab(Mode.JUNCTIONS)).bounds(0, 0, 48, 20).build());
+		// 照 MTR 仪表板的页签排法：面板宽三等分、按钮高 SQUARE_SIZE、彼此不留缝，右边空出来
+		this.tabPhases = this.addRenderableWidget(builder(new TextComponent("相位"),
+				button -> this.switchTab(Mode.JUNCTIONS)).bounds(0, 0, PANEL / 3, 20).build());
+		this.tabAvoid = this.addRenderableWidget(builder(new TextComponent("避让"),
+				button -> this.switchTab(Mode.AVOID_ZONES)).bounds(PANEL / 3, 0, PANEL / 3, 20).build());
 		this.buttonAdd = this.addRenderableWidget(builder(new TextComponent("新建路口"),
 				button -> this.onAdd()).bounds(0, bottomRow, PANEL, 20).build());
 		this.buttonDone = this.addRenderableWidget(builder(new TextComponent("完成"),
@@ -214,17 +287,21 @@ public class CustomPhaseDashboardScreen extends Screen {
 		this.nameField = this.addRenderableWidget(new EditBox(this.font, 2, height - 64, 140, 20,
 				new TextComponent("名字")));
 		this.nameField.setMaxLength(24);
+		// 1.18.2 的 EditBox 没有 setHint：占位文字就是构造时传的 message
 		this.nameField.setResponder(text -> {
 			if (this.phaseDraft != null) {
 				this.phaseDraft.setName(text);
 			} else if (this.draft != null) {
 				this.draft.setName(text);
+			} else if (this.avoidDraft != null) {
+				this.avoidDraft.setName(text);
 			}
 		});
 
 		this.secondsField = this.addRenderableWidget(new EditBox(this.font, 2, height - 42, 44, 20,
 				new TextComponent("秒")));
 		this.secondsField.setMaxLength(4);
+
 		this.secondsField.setFilter(text -> text.matches("\\d*"));
 		this.secondsField.setResponder(text -> {
 			if (this.phaseDraft != null && !text.isEmpty()) {
@@ -236,8 +313,9 @@ public class CustomPhaseDashboardScreen extends Screen {
 		});
 
 		this.searchField = this.addRenderableWidget(new EditBox(this.font, PANEL - 62, HEADER_Y,
-				PANEL - 84, 20, new TextComponent("")));
+				PANEL - 84, 20, new TextComponent("搜索")));
 		this.searchField.setMaxLength(256);
+
 		this.searchField.setResponder(text -> {
 			if (!this.search.equals(text)) {
 				this.search = text;
@@ -253,6 +331,8 @@ public class CustomPhaseDashboardScreen extends Screen {
 			this.secondsField.setValue(Integer.toString(this.phaseDraft.seconds()));
 		} else if (this.draft != null) {
 			this.nameField.setValue(this.draft.name());
+		} else if (this.avoidDraft != null) {
+			this.nameField.setValue(this.avoidDraft.name());
 		}
 
 		this.listSignature = Long.MIN_VALUE;
@@ -262,25 +342,38 @@ public class CustomPhaseDashboardScreen extends Screen {
 	/** 只改控件位置与显隐，不重建控件，避免在按钮回调里改列表。 */
 	private void layout() {
 		final int height = this.height;
-		final boolean phaseFields = this.mode == Mode.CREATE_PHASE || this.mode == Mode.EDIT_PHASE;
+		final boolean phaseFields = isPhaseEditing();
 		final boolean junctionFields = this.mode == Mode.DRAW_JUNCTION;
-		final boolean fields = phaseFields || junctionFields;
+		final boolean avoidFields = this.mode == Mode.DRAW_AVOID || this.mode == Mode.EDIT_AVOID;
+		final boolean fields = phaseFields || junctionFields || avoidFields;
+		final boolean listMode = this.mode == Mode.JUNCTIONS || this.mode == Mode.PHASES
+				|| this.mode == Mode.AVOID_ZONES;
 
-		this.tabJunctions.active = this.mode != Mode.JUNCTIONS;
-		this.buttonAdd.visible = this.mode == Mode.JUNCTIONS || this.mode == Mode.PHASES;
-		this.buttonAdd.setMessage(new TextComponent(this.mode == Mode.PHASES ? "新建相位" : "新建路口"));
+		this.tabPhases.active = this.mode != Mode.JUNCTIONS;
+		this.tabAvoid.active = this.mode != Mode.AVOID_ZONES;
+		this.buttonAdd.visible = listMode;
+		this.buttonAdd.setMessage(new TextComponent(switch (this.mode) {
+			case PHASES -> "新建相位";
+			case AVOID_ZONES -> "新建避让区间";
+			default -> "新建路口";
+		}));
+		// 避让根栏没有「完成」：避让区间独立于路口，不需要借它退回相位页
 		this.buttonDone.visible = this.mode == Mode.PHASES || fields;
 		this.buttonDone.setMessage(new TextComponent(phaseFields ? "保存相位" : "完成"));
-		this.buttonCancel.visible = junctionFields;
+		// 照 MTR：范围还没划出来（或划成 0 格）时 done 是灰的，不能点
+		this.buttonDone.active = !(junctionFields || this.mode == Mode.DRAW_AVOID) || this.hasRect;
+		this.buttonCancel.visible = junctionFields || avoidFields;
 		this.nameField.visible = fields;
 		this.secondsField.visible = phaseFields;
 		this.buttonColor.visible = fields;
 
-		setBounds(this.tabJunctions, 0, 0, 48, 20);
+		setBounds(this.tabPhases, 0, 0, PANEL / 3, 20);
+		setBounds(this.tabAvoid, PANEL / 3, 0, PANEL / 3, 20);
 		if (this.mode == Mode.PHASES) {
-			// 和「取消」按钮同一水平位置（height - 42），不要贴着列表底部
+			// 相位根栏下面还有「完成」，新建按钮让一行（和「取消」同一水平位置）
 			setBounds(this.buttonAdd, 0, height - 42, PANEL, 20);
 		} else {
+			// 路口 / 避让根栏：下面没有别的按钮，直接贴到面板最底，不留空行
 			setBounds(this.buttonAdd, 0, height - 20, PANEL, 20);
 		}
 		setBounds(this.buttonDone, 0, height - 20, PANEL, 20);
@@ -299,7 +392,7 @@ public class CustomPhaseDashboardScreen extends Screen {
 			setBounds(this.nameField, 2, height - 64, 92, 20);
 			setBounds(this.secondsField, 96, height - 64, 44, 20);
 			setBounds(this.buttonColor, 2, height - 42, 44, 20);
-		} else if (junctionFields) {
+		} else if (junctionFields || avoidFields) {
 			setBounds(this.nameField, 2, height - 64, 92, 20);
 			setBounds(this.buttonColor, 98, height - 64, 44, 20);
 		}
@@ -309,18 +402,19 @@ public class CustomPhaseDashboardScreen extends Screen {
 
 	private static void setBounds(net.minecraft.client.gui.components.AbstractWidget widget, int x, int y, int width,
 			int height) {
-		widget.x = x;widget.y = y;widget.setWidth(width);
-		// 1.20.1 的 AbstractWidget 没有 setHeight；界面里所有控件高度都是 20，创建时就已定好
+		widget.x = x;
+		widget.y = y;
+		widget.setWidth(width);
 	}
 
 	/** 列表可视高度：和 1.20.4 一样，底部留 92 / 80 / 56 像素。 */
 	private int listHeight() {
-		final boolean fields = this.mode == Mode.CREATE_PHASE || this.mode == Mode.EDIT_PHASE
-				|| this.mode == Mode.DRAW_JUNCTION;
+		final boolean fields = isPhaseEditing() || this.mode == Mode.DRAW_JUNCTION
+				|| this.mode == Mode.DRAW_AVOID || this.mode == Mode.EDIT_AVOID;
 		if (fields) {
 			return this.height - 92;
 		}
-		return this.mode == Mode.PHASES ? this.height - 80 : this.height - 56;
+		return this.mode == Mode.PHASES || this.mode == Mode.AVOID_ZONES ? this.height - 80 : this.height - 56;
 	}
 
 	private int itemsToShow() {
@@ -367,11 +461,28 @@ public class CustomPhaseDashboardScreen extends Screen {
 			drawMapOutline(poseStack, this.selected.minX(), this.selected.minZ(), this.selected.maxX() + 1,
 					this.selected.maxZ() + 1, ARGB_WHITE);
 		}
+		final boolean avoidMode = this.mode == Mode.AVOID_ZONES || this.mode == Mode.DRAW_AVOID
+				|| this.mode == Mode.EDIT_AVOID;
+		if (avoidMode) {
+			// 避让页：所有避让区间（独立对象，不分路口）按自己的颜色画出来
+			for (CustomPhaseJunction.AvoidZone zone : CustomPhaseClientData.zones()) {
+				drawMapRect(poseStack, zone.minX(), zone.minZ(), zone.maxX() + 1, zone.maxZ() + 1,
+						0x50000000 | zone.color());
+				drawMapOutline(poseStack, zone.minX(), zone.minZ(), zone.maxX() + 1, zone.maxZ() + 1,
+						0xFF000000 | zone.color());
+			}
+		}
 		if (this.hasRect && this.draft != null) {
 			drawMapRect(poseStack, this.draft.minX(), this.draft.minZ(), this.draft.maxX() + 1,
 					this.draft.maxZ() + 1, 0x55FFFFFF);
 			drawMapOutline(poseStack, this.draft.minX(), this.draft.minZ(), this.draft.maxX() + 1,
 					this.draft.maxZ() + 1, ARGB_WHITE);
+		}
+		if (this.hasRect && this.avoidDraft != null) {
+			drawMapRect(poseStack, this.avoidDraft.minX(), this.avoidDraft.minZ(), this.avoidDraft.maxX() + 1,
+					this.avoidDraft.maxZ() + 1, 0x66FFFFFF);
+			drawMapOutline(poseStack, this.avoidDraft.minX(), this.avoidDraft.minZ(), this.avoidDraft.maxX() + 1,
+					this.avoidDraft.maxZ() + 1, ARGB_WHITE);
 		}
 		if (phaseEditing) {
 			// 相位页：路口内的灯按本相位四态上色，路口外的灯照实时灯色作参照（都不能改）
@@ -394,10 +505,30 @@ public class CustomPhaseDashboardScreen extends Screen {
 		disableScissor();
 
 		for (CustomPhaseJunction junction : junctions) {
+			// 缩得太小时不画名字（MTR 地图同一口径）：地框在屏幕上最长的一边不足 80 像素就只留色块
+			if (this.scale * Math.max(junction.maxX() - junction.minX(),
+					junction.maxZ() - junction.minZ()) < MAP_LABEL_MIN_PIXELS) {
+				continue;
+			}
 			final int screenX = (int) this.projectX(junction.minX());
 			final int screenY = (int) this.projectY(junction.minZ());
 			if (screenX > PANEL && screenX < this.width - 8 && screenY > 2 && screenY < this.height - 12) {
-				drawText(poseStack, this.font,  junction.name(), screenX + 2, screenY + 2, ARGB_WHITE, true);
+				drawText(poseStack, this.font, junction.name(), screenX + 2, screenY + 2, ARGB_WHITE, true);
+			}
+		}
+
+		if (avoidMode) {
+			// 避让区间的名字：口径与路口名完全一致（缩得太小不画、画在框左上角内侧）
+			for (CustomPhaseJunction.AvoidZone zone : CustomPhaseClientData.zones()) {
+				if (this.scale * Math.max(zone.maxX() - zone.minX(),
+						zone.maxZ() - zone.minZ()) < MAP_LABEL_MIN_PIXELS) {
+					continue;
+				}
+				final int screenX = (int) this.projectX(zone.minX());
+				final int screenY = (int) this.projectY(zone.minZ());
+				if (screenX > PANEL && screenX < this.width - 8 && screenY > 2 && screenY < this.height - 12) {
+					drawText(poseStack, this.font, zone.name(), screenX + 2, screenY + 2, ARGB_WHITE, true);
+				}
 			}
 		}
 
@@ -406,20 +537,9 @@ public class CustomPhaseDashboardScreen extends Screen {
 			// 光标所在的世界坐标（保留一位小数）：直接按投影反算，别用取整后的 worldX/worldZ
 			final double cursorX = (mouseX - PANEL - this.mapWidth() / 2.0D) / this.scale + this.centerX;
 			final double cursorZ = (mouseY - this.height / 2.0D) / this.scale + this.centerZ;
-			final String text = "(" + tenths(cursorX) + ", " + tenths(cursorZ) + ")";
-			drawText(poseStack, this.font,  text, this.width - 6 - this.font.width(text), 6, ARGB_WHITE, false);
+			final String text = String.format(Locale.ROOT, "(%.1f, %.1f)", cursorX, cursorZ);
+			drawText(poseStack, this.font, text, this.width - 6 - this.font.width(text), 6, ARGB_WHITE, false);
 		}
-	}
-
-	/**
-	 * 把世界坐标写成一位小数。渲染每帧都要算一次光标读数，{@code String.format} 每次都要
-	 * 现解析格式串（微秒级，60 fps 下白烧 CPU），这里等价手写：四舍五入到 0.1（与 {@code %.1f}
-	 * 一样“远离零”进位），负数保留符号，整数位照常带一位小数。
-	 */
-	private static String tenths(double value) {
-		final long rounded = (long) Math.floor(Math.abs(value) * 10.0D + 0.5D);
-		final long abs = value < 0.0D ? -rounded : rounded;
-		return (abs < 0 ? "-" : "") + Math.abs(abs) / 10 + "." + Math.abs(abs) % 10;
 	}
 
 	private void drawPlayerSymbol(PoseStack poseStack) {
@@ -440,16 +560,22 @@ public class CustomPhaseDashboardScreen extends Screen {
 	private void drawOverlayTexts(PoseStack poseStack) {
 		final boolean phaseEditing = isPhaseEditing();
 		if (!phaseEditing) {
-			drawText(poseStack, this.font,  "灯位 " + this.allLights.size(), this.width - 62, 4, 0xFFBBBBBB, true);
+			drawText(poseStack, this.font, "灯位 " + this.allLights.size(), this.width - 62, 4, 0xFFBBBBBB, true);
 		}
 		if (this.mode == Mode.DRAW_JUNCTION && this.hasRect && this.draft != null) {
-			drawText(poseStack, this.font, 
+			drawText(poseStack, this.font,
 					this.draft.name() + " " + this.draft.width() + "×" + this.draft.depth(), PANEL + 6,
 					this.height - 32, ARGB_WHITE, true);
 		}
 		if (phaseEditing && this.lights.isEmpty()) {
-			drawText(poseStack, this.font,  "本路口范围内没有找到相位 5 的灯头（车道灯或人行灯）", PANEL + 6,
+			drawText(poseStack, this.font, "本路口范围内没有找到相位 5 的灯头（车道灯或人行灯）", PANEL + 6,
 					this.height - 48, 0xFFFF8080, true);
+		}
+		if (this.avoidDraft != null && this.hasRect) {
+			drawText(poseStack, this.font, this.avoidDraft.name() + " "
+					+ (this.avoidDraft.maxX() - this.avoidDraft.minX() + 1) + "×"
+					+ (this.avoidDraft.maxZ() - this.avoidDraft.minZ() + 1), PANEL + 6, this.height - 32,
+					ARGB_WHITE, true);
 		}
 	}
 
@@ -470,7 +596,7 @@ public class CustomPhaseDashboardScreen extends Screen {
 		final int x = 0;
 		final int y = LIST_Y;
 		final int width = PANEL;
-		drawCenteredStringSafe(poseStack, this.font,  (this.page + 1) + "/" + this.totalPages, x + 40, y + 8,
+		GuiComponent.drawCenteredString(poseStack, this.font, (this.page + 1) + "/" + this.totalPages, x + 40, y + 8,
 				ARGB_WHITE);
 
 		this.hoverRow = this.hoverRowAt(mouseX, mouseY);
@@ -492,32 +618,58 @@ public class CustomPhaseDashboardScreen extends Screen {
 			if (textWidth > available) {
 				poseStack.scale((float) available / (float) textWidth, 1.0F, 1.0F);
 			}
-			drawText(poseStack, this.font,  text, 0, top, ARGB_WHITE, false);
+			drawText(poseStack, this.font, text, 0, top, ARGB_WHITE, false);
 			poseStack.popPose();
 		}
 
 		if (this.hoverRow >= 0) {
-			this.drawRowIcons(poseStack, y + this.hoverRow * ROW_HEIGHT + 24, mouseX, this.hoverRow >= 0
-					&& this.entries.get(this.hoverRow).junction());
+			this.drawRowIcons(poseStack, y + this.hoverRow * ROW_HEIGHT + 24, mouseX,
+					this.entries.get(this.hoverRow));
 		}
 	}
 
 	/**
-	 * 行内图标：和 1.20.4 一样从右往左排 —— 删除 124、编辑 104、（路口才有）重划范围 84、定位 64。
+	 * 行内图标：照 MTR 仪表板的排法从右往左逐个摆 —— 删除 124，然后依次往左每 20 像素一个。
 	 *
-	 * <p>1.20.4 里这两个图标的回调是对调的（点「重划范围」图标进编辑，点「编辑」图标重划范围），
-	 * 这里保持一致，免得用起来和旧版不一样。</p>
+	 * <p>路口行：删除 124、编辑 104、重划范围 84、聚焦 64。
+	 * 相位行：删除 124、上移 104、下移 84、编辑 64（与 MTR 线路站台列表的顺序一致）。
+	 * 避让行：删除 124、编辑 104、聚焦 84（三个紧挨到底，中间不留空）。</p>
+	 *
+	 * <p>路口行只有「聚焦」一个视角按钮：点一下就居中并把缩放拉到刚好装下这个路口，
+	 * 原来是「定位」和「聚焦」两个，合并成一个，样式用中心方块实心的那款。</p>
+	 *
+	 * <p>1.20.4 里路口行「重划范围 / 编辑」两个图标的回调是对调的，这里保持原样，
+	 * 免得用起来和旧版不一样。</p>
 	 */
-	private void drawRowIcons(PoseStack poseStack, int top, int mouseX, boolean junction) {
+	private void drawRowIcons(PoseStack poseStack, int top, int mouseX, Entry entry) {
 		final int rowTop = top;
-		if (junction) {
-			drawIcon(poseStack, ICON_FIND, ICON_FIND_HOVERED, 64, rowTop, mouseX);
+		if (entry.junction()) {
+			drawIcon(poseStack, ICON_FOCUS, ICON_FOCUS_HOVERED, 64, rowTop, mouseX);
 			drawIcon(poseStack, ICON_DRAW_AREA, ICON_DRAW_AREA_HOVERED, 84, rowTop, mouseX);
 			drawIcon(poseStack, ICON_EDIT, ICON_EDIT_HOVERED, 104, rowTop, mouseX);
-		} else {
+		} else if (entry.avoid()) {
+			// 避让行三个按钮紧贴右侧、中间不留空：聚焦 84、编辑 104、删除 124（124~144 到底）
+			drawIcon(poseStack, ICON_FOCUS, ICON_FOCUS_HOVERED, 84, rowTop, mouseX);
 			drawIcon(poseStack, ICON_EDIT, ICON_EDIT_HOVERED, 104, rowTop, mouseX);
+		} else {
+			drawIcon(poseStack, ICON_EDIT, ICON_EDIT_HOVERED, 64, rowTop, mouseX);
+			if (this.canReorderPhases()) {
+				drawIcon(poseStack, ICON_DOWN, ICON_DOWN_HOVERED, 84, rowTop, mouseX);
+				drawIcon(poseStack, ICON_UP, ICON_UP_HOVERED, 104, rowTop, mouseX);
+			}
 		}
 		drawIcon(poseStack, ICON_DELETE, ICON_DELETE_HOVERED, 124, rowTop, mouseX);
+	}
+
+	/**
+	 * 相位能不能上/下移：搜索中不行（过滤后下标会错位，MTR 也是这么处理的），
+	 * 只有一条相位不行，正在编辑某条相位时也不行（草稿里的下标会被挪乱）。
+	 */
+	private boolean canReorderPhases() {
+		if (this.phaseDraft != null || !this.search.isEmpty() || this.selected == null) {
+			return false;
+		}
+		return this.selected.phases().size() > 1;
 	}
 
 	private void drawIcon(PoseStack poseStack, ResourceLocation normal, ResourceLocation hovered, int x, int y,
@@ -555,19 +707,41 @@ public class CustomPhaseDashboardScreen extends Screen {
 		}
 		final Entry entry = this.entries.get(row + this.itemsToShow() * this.page);
 		final boolean junction = entry.junction();
-		if (junction && mouseX >= 64 && mouseX < 84) {
-			this.onFind(entry);
-		} else if (junction && mouseX >= 84 && mouseX < 104) {
-			// 与 1.20.4 一致：这个位置是「重划范围」的图标，但回调走的是编辑
-			this.onEdit(entry);
-		} else if (mouseX >= 104 && mouseX < 124) {
-			if (junction) {
+		if (mouseX >= 124) {
+			this.onDelete(entry);
+			return true;
+		}
+		if (junction) {
+			if (mouseX >= 64 && mouseX < 84) {
+				this.onFocus(entry);
+			} else if (mouseX >= 84 && mouseX < 104) {
+				// 与 1.20.4 一致：这个位置是「重划范围」的图标，但回调走的是编辑
+				this.onEdit(entry);
+			} else if (mouseX >= 104 && mouseX < 124) {
 				this.onDrawArea(entry);
 			} else {
-				this.onEdit(entry);
+				return false;
 			}
-		} else if (mouseX >= 124) {
-			this.onDelete(entry);
+		} else if (entry.avoid()) {
+			if (mouseX >= 84 && mouseX < 104) {
+				this.onFocus(entry);
+			} else if (mouseX >= 104 && mouseX < 124) {
+				this.onEdit(entry);
+			} else {
+				return false;
+			}
+		} else if (mouseX >= 64 && mouseX < 84) {
+			this.onEdit(entry);
+		} else if (mouseX >= 84 && mouseX < 104) {
+			if (!this.canReorderPhases()) {
+				return false;
+			}
+			this.onMovePhase(entry, 1);
+		} else if (mouseX >= 104 && mouseX < 124) {
+			if (!this.canReorderPhases()) {
+				return false;
+			}
+			this.onMovePhase(entry, -1);
 		} else {
 			return false;
 		}
@@ -590,9 +764,23 @@ public class CustomPhaseDashboardScreen extends Screen {
 				hash = (hash ^ junction.name().hashCode()) * 1099511628211L;
 				hash = (hash ^ junction.color()) * 1099511628211L;
 			}
+		} else if (this.mode == Mode.AVOID_ZONES || this.mode == Mode.DRAW_AVOID
+				|| this.mode == Mode.EDIT_AVOID) {
+			for (CustomPhaseJunction.AvoidZone zone : CustomPhaseClientData.zones()) {
+				hash = (hash ^ zone.id()) * 1099511628211L;
+				hash = (hash ^ zone.name().hashCode()) * 1099511628211L;
+				hash = (hash ^ zone.color()) * 1099511628211L;
+				hash = (hash ^ zone.minX()) * 1099511628211L;
+				hash = (hash ^ zone.minZ()) * 1099511628211L;
+				hash = (hash ^ zone.maxX()) * 1099511628211L;
+				hash = (hash ^ zone.maxZ()) * 1099511628211L;
+			}
 		} else if (this.selected != null) {
 			hash = (hash ^ this.selected.id()) * 1099511628211L;
+			int index = 0;
 			for (CustomPhaseJunction.Phase phase : this.selected.phases()) {
+				// 下标也要进哈希：两条相位名字/秒数/颜色完全一样时，交换后否则认不出顺序变了
+				hash = (hash ^ index++) * 1099511628211L;
 				hash = (hash ^ phase.name().hashCode()) * 1099511628211L;
 				hash = (hash ^ phase.seconds()) * 1099511628211L;
 				hash = (hash ^ phase.color()) * 1099511628211L;
@@ -603,6 +791,7 @@ public class CustomPhaseDashboardScreen extends Screen {
 
 	private void refreshList() {
 		this.syncSelectedFromServer();
+		this.invalidateOnPlatformChange();
 		final String modeKey = this.mode + "|" + this.search;
 		final long signature = listSignature();
 		if (signature == this.listSignature && modeKey.equals(this.listSignatureMode)) {
@@ -612,11 +801,28 @@ public class CustomPhaseDashboardScreen extends Screen {
 		this.listSignatureMode = modeKey;
 		this.entries.clear();
 		if (this.mode == Mode.JUNCTIONS || this.mode == Mode.DRAW_JUNCTION) {
-			for (CustomPhaseJunction junction : CustomPhaseClientData.junctions()) {
+			for (CustomPhaseJunction junction : this.sortedJunctions()) {
 				if (this.search.isEmpty() || junction.name().toLowerCase(Locale.ENGLISH)
 						.contains(this.search.toLowerCase(Locale.ENGLISH))) {
-					this.entries.add(new Entry(junction.id(), -1, junction.name(), junction.color(), true));
+					this.entries.add(new Entry(junction.id(), -1, junction.name(), junction.color(), true, false));
 				}
+			}
+		} else if (this.mode == Mode.AVOID_ZONES || this.mode == Mode.DRAW_AVOID
+				|| this.mode == Mode.EDIT_AVOID) {
+			// 按 MTR 站台顺序排（和路口列表同一套键）；Entry 里存的是它在存储表里的**真实下标**，
+			// 后面编辑 / 删除 / 聚焦都直接拿它取对象，显示顺序怎么变都不影响操作。
+			final List<CustomPhaseJunction.AvoidZone> all = CustomPhaseClientData.zones();
+			for (CustomPhaseJunction.AvoidZone zone : this.sortedZones()) {
+				if (!this.search.isEmpty() && !zone.name().toLowerCase(Locale.ENGLISH)
+						.contains(this.search.toLowerCase(Locale.ENGLISH))) {
+					continue;
+				}
+				final int index = all.indexOf(zone);
+				if (index < 0) {
+					continue;
+				}
+				// 避让区间是独立对象：行标题只有它自己的名字
+				this.entries.add(new Entry(0L, index, zone.name(), zone.color(), false, true));
 			}
 		} else if (this.selected != null) {
 			final List<CustomPhaseJunction.Phase> phases = this.selected.phases();
@@ -625,13 +831,82 @@ public class CustomPhaseDashboardScreen extends Screen {
 				if (this.search.isEmpty() || phase.name().toLowerCase(Locale.ENGLISH)
 						.contains(this.search.toLowerCase(Locale.ENGLISH))) {
 					this.entries.add(new Entry(0L, i, (i + 1) + ". " + phase.name() + " " + phase.seconds() + "s",
-							phase.color(), false));
+							phase.color(), false, false));
 				}
 			}
 		}
 		final int items = this.itemsToShow();
 		this.totalPages = this.entries.isEmpty() ? 1 : (int) Math.ceil((double) this.entries.size() / items);
 		this.setPage(this.page);
+	}
+
+	/**
+	 * 路口列表的显示顺序。
+	 *
+	 * <p>装了 MTR 且已经同步到站台表时，按 MTR 的站台顺序排（线路走向 → 线路内第几站 → 站台号），
+	 * 这样列表读下来和列车沿线跑的顺序一致；没装 MTR、客户端数据还没到、或者 MTR 换了版本
+	 * 导致站台 API 不可用时，一律退回服务端列表的原始顺序。</p>
+	 *
+	 * <p><b>只排显示用的副本</b>：{@code CustomPhaseClientData.junctions()} 的存放顺序、存档顺序都不动。</p>
+	 */
+	private List<CustomPhaseJunction> sortedJunctions() {
+		final List<CustomPhaseJunction> junctions = new ArrayList<>(CustomPhaseClientData.junctions());
+		if (!MTR_LOADED || junctions.size() < 2) {
+			return junctions;
+		}
+		try {
+			final java.util.Comparator<CustomPhaseJunction> comparator = MtrPlatformOrder.comparator();
+			if (comparator != null) {
+				// List.sort 是稳定排序：站台键相同的路口保持原来的先后
+				junctions.sort(comparator);
+			}
+		} catch (Throwable ignored) {
+			// MTR 换了版本、类没加载起来：退回原始顺序，绝不把异常抛进界面
+		}
+		return junctions;
+	}
+
+	/**
+	 * 避让区间列表的显示顺序：与路口列表同一套 MTR 站台顺序（框挂在哪座站台 → 线路 → 站序 → …）。
+	 *
+	 * <p>没装 MTR、客户端站台表还没到、或 MTR API 变了时一律退回存储顺序（= 创建顺序）。</p>
+	 *
+	 * <p><b>只排显示用的副本</b>：{@code CustomPhaseClientData.zones()} 的存放顺序、存档顺序都不动。</p>
+	 */
+	private List<CustomPhaseJunction.AvoidZone> sortedZones() {
+		final List<CustomPhaseJunction.AvoidZone> zones = new ArrayList<>(CustomPhaseClientData.zones());
+		if (!MTR_LOADED || zones.size() < 2) {
+			return zones;
+		}
+		try {
+			final java.util.Comparator<CustomPhaseJunction.AvoidZone> comparator = MtrPlatformOrder.zoneComparator();
+			if (comparator != null) {
+				// List.sort 是稳定排序：键相同的区间保持原来的先后
+				zones.sort(comparator);
+			}
+		} catch (Throwable ignored) {
+			// MTR 换了版本、类没加载起来：退回原始顺序，绝不把异常抛进界面
+		}
+		return zones;
+	}
+
+	/**
+	 * MTR 的站台表是异步同步过来的：指纹一变就把列表签名作废，下一帧按新站台顺序重排。
+	 * 没装 MTR 时这一句连类都不会去加载。
+	 */
+	private void invalidateOnPlatformChange() {
+		if (!MTR_LOADED) {
+			return;
+		}
+		try {
+			final long signature = MtrPlatformOrder.signature();
+			if (signature != this.platformSignature) {
+				this.platformSignature = signature;
+				this.listSignature = Long.MIN_VALUE;
+			}
+		} catch (Throwable ignored) {
+			// 站台 API 不可用：保持当前顺序
+		}
 	}
 
 	/**
@@ -645,7 +920,7 @@ public class CustomPhaseDashboardScreen extends Screen {
 			return;
 		}
 		this.seenRevision = revision;
-		if (this.selected == null || this.phaseDraft != null) {
+		if (this.selected == null || this.phaseDraft != null || this.avoidDraft != null) {
 			return;
 		}
 		final CustomPhaseJunction fresh = CustomPhaseClientData.data().byId(this.selected.id());
@@ -671,13 +946,65 @@ public class CustomPhaseDashboardScreen extends Screen {
 		return null;
 	}
 
-	private void onFind(Entry entry) {
-		if (this.mode == Mode.JUNCTIONS) {
-			final CustomPhaseJunction junction = findJunction(entry.junctionId());
-			if (junction != null) {
-				this.centerOn((junction.minX() + junction.maxX()) / 2.0D, (junction.minZ() + junction.maxZ()) / 2.0D);
+	/** 聚焦：居中 + 缩放到至少 8 像素 / 格（口径与 MTR 的聚焦按钮相同）。路口行与避让行共用。 */
+	private void onFocus(Entry entry) {
+		if (entry.avoid()) {
+			final List<CustomPhaseJunction.AvoidZone> zones = CustomPhaseClientData.zones();
+			if (entry.phaseIndex() >= 0 && entry.phaseIndex() < zones.size()) {
+				final CustomPhaseJunction.AvoidZone zone = zones.get(entry.phaseIndex());
+				this.focusOn(zone.minX(), zone.minZ(), zone.maxX(), zone.maxZ());
 			}
+			return;
 		}
+		if (this.mode != Mode.JUNCTIONS) {
+			return;
+		}
+		final CustomPhaseJunction junction = findJunction(entry.junctionId());
+		if (junction != null) {
+			this.focusOn(junction.minX(), junction.minZ(), junction.maxX(), junction.maxZ());
+		}
+	}
+
+	/**
+	 * 把地图对准一个矩形（路口或避让区间）：中心落在矩形中心，缩放口径与 MTR 的
+	 * {@code WidgetMap.find} 完全一致——只保证“至少 8 像素 / 格”，玩家已经比这更近时保持原缩放
+	 * （MTR 第 278–282 行：{@code centerX = position.x; centerZ = position.getZ(); scale = Math.max(8, scale);}）。
+	 *
+	 * <p>{@code scale} 本来就夹在 1/128–64 之间，取 {@code max(8)} 之后仍落在区间内，不需要再夹一次。
+	 * 只改视图参数，不动任何数据。</p>
+	 */
+	private void focusOn(int minX, int minZ, int maxX, int maxZ) {
+		final double centerX = (minX + maxX + 1) / 2.0D;
+		final double centerZ = (minZ + maxZ + 1) / 2.0D;
+		this.scale = Math.max(8.0D, this.scale);
+		this.centerOn(centerX, centerZ);
+	}
+
+	/**
+	 * 相位上移 / 下移：与相邻相位交换；按住 Shift 直接移到首位 / 末位（MTR 仪表板就是这么做的）。
+	 *
+	 * <p>相位顺序就是周期顺序，所以改完要整份回传服务端；本地先改、先重画，服务端回声到了再对齐。</p>
+	 */
+	private void onMovePhase(Entry entry, int direction) {
+		if (this.selected == null || entry.phaseIndex() < 0) {
+			return;
+		}
+		final List<CustomPhaseJunction.Phase> phases = this.selected.phases();
+		final int index = entry.phaseIndex();
+		if (index < 0 || index >= phases.size()) {
+			return;
+		}
+		final int target = Screen.hasShiftDown() ? (direction < 0 ? 0 : phases.size() - 1) : index + direction;
+		if (target < 0 || target >= phases.size() || target == index) {
+			return;
+		}
+		final CustomPhaseJunction.Phase moving = phases.remove(index);
+		phases.add(target, moving);
+		this.selected.invalidate();
+		CustomPhaseClientData.sendUpdate(this.selected.copy());
+		// 相位编号写在行标题里，顺序一变整张表都要重建
+		this.listSignature = Long.MIN_VALUE;
+		this.refreshList();
 	}
 
 	private void onDrawArea(Entry entry) {
@@ -692,6 +1019,10 @@ public class CustomPhaseDashboardScreen extends Screen {
 	}
 
 	private void onEdit(Entry entry) {
+		if (entry.avoid()) {
+			this.beginAvoidEdit(entry.phaseIndex());
+			return;
+		}
 		if (this.mode == Mode.JUNCTIONS) {
 			final CustomPhaseJunction junction = findJunction(entry.junctionId());
 			if (junction != null) {
@@ -704,6 +1035,18 @@ public class CustomPhaseDashboardScreen extends Screen {
 	}
 
 	private void onDelete(Entry entry) {
+		if (entry.avoid()) {
+			final List<CustomPhaseJunction.AvoidZone> zones = CustomPhaseClientData.zones();
+			if (entry.phaseIndex() >= 0 && entry.phaseIndex() < zones.size()) {
+				final String name = zones.get(entry.phaseIndex()).name();
+				final int id = zones.get(entry.phaseIndex()).id();
+				Minecraft.getInstance().setScreen(new PhaseDeleteScreen(this, name, () -> {
+					CustomPhaseClientData.sendZoneDelete(id);
+					this.listSignature = Long.MIN_VALUE;
+				}));
+			}
+			return;
+		}
 		if (this.mode == Mode.JUNCTIONS) {
 			final CustomPhaseJunction junction = findJunction(entry.junctionId());
 			final String name = junction == null ? entry.label() : junction.name();
@@ -730,6 +1073,11 @@ public class CustomPhaseDashboardScreen extends Screen {
 					centerX, centerZ), false);
 		} else if (this.mode == Mode.PHASES && this.selected != null) {
 			this.beginPhaseDraft(-1);
+		} else if (this.mode == Mode.AVOID_ZONES) {
+			// 和路口一样：先给一个“没有框”的草稿，划完框「完成」才可用（MTR 也是画完区域才让点 done）
+			this.beginAvoidDraft(new CustomPhaseJunction.AvoidZone(-1,
+					"避让区间" + (CustomPhaseClientData.zones().size() + 1), DEFAULT_COLOR, centerX, centerZ,
+					centerX, centerZ), -1);
 		}
 	}
 
@@ -740,6 +1088,76 @@ public class CustomPhaseDashboardScreen extends Screen {
 		this.mode = Mode.DRAW_JUNCTION;
 		this.nameField.setValue(junction.name());
 		this.color = junction.color();
+		this.layout();
+	}
+
+	// ---------------------------------------------------------------- 避让区间（独立于路口）
+
+	/**
+	 * 在地图上新建一个避让区间。
+	 *
+	 * @param index 已有区间的下标（重划范围用），-1 = 新建
+	 */
+	private void beginAvoidDraft(CustomPhaseJunction.AvoidZone zone, int index) {
+		this.avoidDraft = zone;
+		this.avoidIndex = index;
+		this.hasRect = false;
+		this.mode = Mode.DRAW_AVOID;
+		this.nameField.setValue(zone.name());
+		this.color = zone.color();
+		this.layout();
+	}
+
+	/**
+	 * 编辑避让区间：名字、颜色、框都能改。
+	 *
+	 * <p>照「编辑相位」的做法：进编辑态之后地图仍然可操作（相位那边是点灯改状态，这里是直接
+	 * 重新拉一个框）。地图先居中到这个框上，免得框在屏幕外；只是点了一下没拖动时，松手会把
+	 * 原来的框恢复回来（不会把区间缩成 1 格）。</p>
+	 */
+	private void beginAvoidEdit(int index) {
+		final List<CustomPhaseJunction.AvoidZone> zones = CustomPhaseClientData.zones();
+		if (index < 0 || index >= zones.size()) {
+			return;
+		}
+		this.avoidDraft = zones.get(index).copy();
+		this.avoidIndex = index;
+		this.hasRect = true;
+		this.mode = Mode.EDIT_AVOID;
+		this.avoidEditFromX = this.avoidDraft.minX();
+		this.avoidEditFromZ = this.avoidDraft.minZ();
+		this.avoidEditToX = this.avoidDraft.maxX();
+		this.avoidEditToZ = this.avoidDraft.maxZ();
+		this.centerOn((this.avoidDraft.minX() + this.avoidDraft.maxX()) / 2.0D,
+				(this.avoidDraft.minZ() + this.avoidDraft.maxZ()) / 2.0D);
+		this.nameField.setValue(this.avoidDraft.name());
+		this.color = this.avoidDraft.color();
+		this.layout();
+	}
+
+	private void commitAvoid() {
+		if (this.avoidDraft == null || !this.hasRect) {
+			return;
+		}
+		if (this.avoidDraft.name().trim().isEmpty()) {
+			this.avoidDraft.setName("避让区间" + (CustomPhaseClientData.zones().size() + 1));
+		}
+		final List<CustomPhaseJunction.AvoidZone> zones = CustomPhaseClientData.zones();
+		if (this.avoidIndex >= 0 && this.avoidIndex < zones.size()) {
+			// 改的是已有区间：带着原来的 id 回购，服务端按 id 覆盖
+			final CustomPhaseJunction.AvoidZone kept = this.avoidDraft.copy();
+			kept.setId(zones.get(this.avoidIndex).id());
+			CustomPhaseClientData.sendZoneUpdate(kept);
+		} else if (zones.size() < CustomPhaseJunction.MAX_AVOID_ZONES) {
+			CustomPhaseClientData.sendZoneCreate(this.avoidDraft.copy());
+		} else {
+			return;
+		}
+		this.avoidDraft = null;
+		this.avoidIndex = -1;
+		this.hasRect = false;
+		this.mode = Mode.AVOID_ZONES;
+		this.listSignature = Long.MIN_VALUE;
 		this.layout();
 	}
 
@@ -761,7 +1179,8 @@ public class CustomPhaseDashboardScreen extends Screen {
 		switch (this.mode) {
 			case DRAW_JUNCTION -> this.commitJunction();
 			case CREATE_PHASE, EDIT_PHASE -> this.commitPhase();
-			case PHASES -> this.applyAndExit();
+			case DRAW_AVOID, EDIT_AVOID -> this.commitAvoid();
+			case PHASES, AVOID_ZONES -> this.applyAndExit();
 			default -> {
 			}
 		}
@@ -793,24 +1212,54 @@ public class CustomPhaseDashboardScreen extends Screen {
 			this.hasRect = false;
 			this.mode = Mode.JUNCTIONS;
 			this.layout();
+		} else if (this.mode == Mode.DRAW_AVOID || this.mode == Mode.EDIT_AVOID) {
+			this.avoidDraft = null;
+			this.avoidIndex = -1;
+			this.hasRect = false;
+			this.mode = Mode.AVOID_ZONES;
+			this.listSignature = Long.MIN_VALUE;
+			this.layout();
 		}
 	}
 
+	/**
+	 * 顶部页签切换：进「相位」或「避让」。
+	 *
+	 * <p>切走之前先把手上这一层收干净：草稿丢掉、已改的相位 / 避让表先应用出去，
+	 * 免得切页签把改了一半的东西弄丢。</p>
+	 */
 	private void switchTab(Mode target) {
-		if (target != Mode.JUNCTIONS) {
+		if (target != Mode.JUNCTIONS && target != Mode.AVOID_ZONES) {
 			return;
 		}
-		if (this.mode == Mode.PHASES) {
-			this.applyAndExit();
-		} else if (this.mode == Mode.DRAW_JUNCTION) {
-			this.onCancel();
-		} else if (this.mode == Mode.CREATE_PHASE || this.mode == Mode.EDIT_PHASE) {
+		if (this.mode == target) {
+			return;
+		}
+		// 相位编辑里点「相位」：先回到这个路口的相位列表，和以前一样
+		if (target == Mode.JUNCTIONS && (this.mode == Mode.CREATE_PHASE || this.mode == Mode.EDIT_PHASE)) {
 			this.phaseDraft = null;
 			this.phaseIndex = -1;
 			this.lights.clear();
 			this.mode = Mode.PHASES;
+			this.listSignature = Long.MIN_VALUE;
 			this.layout();
+			return;
 		}
+		if (this.mode == Mode.PHASES || this.mode == Mode.AVOID_ZONES) {
+			this.applySelected();
+		}
+		this.draft = null;
+		this.draftExisting = false;
+		this.phaseDraft = null;
+		this.phaseIndex = -1;
+		this.avoidDraft = null;
+		this.avoidIndex = -1;
+		this.hasRect = false;
+		this.selected = null;
+		this.lights.clear();
+		this.mode = target;
+		this.listSignature = Long.MIN_VALUE;
+		this.layout();
 	}
 
 	// ---------------------------------------------------------------- 二级：相位
@@ -840,6 +1289,14 @@ public class CustomPhaseDashboardScreen extends Screen {
 		this.secondsField.setValue(Integer.toString(this.phaseDraft.seconds()));
 		this.color = this.phaseDraft.color();
 		this.scanLights(this.selected);
+		// 空路口的第一相位默认全部为红：先给出一片全停，再逐格放行；
+		// 之后的相位照旧继承上一相位，改动量最小。
+		if (index < 0 && this.selected.phases().isEmpty()) {
+			for (LightMark light : this.lights.values()) {
+				this.phaseDraft.setState(CustomPhaseJunction.columnKey(light.x(), light.z()),
+						CustomPhaseJunction.LIGHT_RED);
+			}
+		}
 		this.layout();
 	}
 
@@ -866,9 +1323,7 @@ public class CustomPhaseDashboardScreen extends Screen {
 	}
 
 	private void applyAndExit() {
-		if (this.selected != null) {
-			CustomPhaseClientData.sendUpdate(this.selected.copy());
-		}
+		this.applySelected();
 		this.selected = null;
 		this.phaseDraft = null;
 		this.phaseIndex = -1;
@@ -877,12 +1332,19 @@ public class CustomPhaseDashboardScreen extends Screen {
 		this.layout();
 	}
 
+	private void applySelected() {
+		if (this.selected != null) {
+			CustomPhaseClientData.sendUpdate(this.selected.copy());
+		}
+	}
+
 	private boolean isPhaseEditing() {
 		return this.mode == Mode.CREATE_PHASE || this.mode == Mode.EDIT_PHASE;
 	}
 
 	private void openColor() {
-		if (!isPhaseEditing() && this.mode != Mode.DRAW_JUNCTION) {
+		if (!isPhaseEditing() && this.mode != Mode.DRAW_JUNCTION && !isAvoidEditing()
+				&& this.mode != Mode.DRAW_AVOID) {
 			return;
 		}
 		Minecraft.getInstance().setScreen(new PhaseColorScreen(this, this.color, picked -> {
@@ -891,8 +1353,14 @@ public class CustomPhaseDashboardScreen extends Screen {
 				this.phaseDraft.setColor(picked);
 			} else if (this.draft != null) {
 				this.draft.setColor(picked);
+			} else if (this.avoidDraft != null) {
+				this.avoidDraft.setColor(picked);
 			}
 		}));
+	}
+
+	private boolean isAvoidEditing() {
+		return this.mode == Mode.EDIT_AVOID;
 	}
 
 	// ---------------------------------------------------------------- 灯位扫描
@@ -1028,10 +1496,12 @@ public class CustomPhaseDashboardScreen extends Screen {
 
 	private int phaseColor(int state, boolean pedestrian) {
 		if (pedestrian) {
+			// 人行灯的“闪”是黄色 88 亮灭，格子上按黄闪色显示；只有“关”是灰
 			return switch (state) {
 				case CustomPhaseJunction.LIGHT_GREEN -> ARGB_GREEN;
 				case CustomPhaseJunction.LIGHT_RED -> ARGB_RED;
-				default -> ARGB_GRAY;
+				case CustomPhaseJunction.LIGHT_OFF -> ARGB_GRAY;
+				default -> ARGB_AMBER;
 			};
 		}
 		return switch (state) {
@@ -1051,8 +1521,9 @@ public class CustomPhaseDashboardScreen extends Screen {
 		final double z1 = this.projectY(light.z());
 		final double x2 = this.projectX(light.x() + 1);
 		final double z2 = this.projectY(light.z() + 1);
-		double centerX = (this.projectX(light.x()) + this.projectX(light.x() + 1)) / 2.0D;
-		double centerY = (this.projectY(light.z()) + this.projectY(light.z() + 1)) / 2.0D;
+		// 复用上面已经算好的两个角点投影，别重复投影（每帧每盏灯省 2 次）
+		double centerX = (x1 + x2) / 2.0D;
+		double centerY = (z1 + z2) / 2.0D;
 		if (centerX < PANEL - 8 || centerX > this.width + 8 || centerY < -8 || centerY > this.height + 8) {
 			return;
 		}
@@ -1122,7 +1593,7 @@ public class CustomPhaseDashboardScreen extends Screen {
 			return;
 		}
 		if (light.pedestrian()) {
-			this.drawPersonIcon(poseStack, centerX, centerY, size);
+			this.drawPersonIcon(poseStack, light, centerX, centerY, size);
 		} else {
 			this.drawFunctionArrow(poseStack, light, centerX, centerY, size);
 		}
@@ -1131,21 +1602,62 @@ public class CustomPhaseDashboardScreen extends Screen {
 	/**
 	 * 人行灯像素里的图标：一个行走的人形（就是绿灯灯面上的那个绿人）。
 	 * 红灯、绿灯像素画的是同一个人形，只靠像素底色区分红绿。
+	 *
+	 * <p>朝向和其他像素一致：人形跟着灯的 FACING 转，头朝“车流来的方向”的反面
+	 * （和箭头用的 {@code ux/uz} 是同一套坐标系），四个朝向各转 0 / 90 / 180 / 270 度。</p>
 	 */
-	private void drawPersonIcon(PoseStack poseStack, double centerX, double centerY, double size) {
+	private void drawPersonIcon(PoseStack poseStack, LightMark light, double centerX, double centerY,
+			double size) {
+		final int quarters = personQuarters(light.facing());
 		final double head = Math.max(2.0D, Math.round(size * 0.15D));
-		final double headY = centerY - size * 0.33D;
-		fill(poseStack, centerX - head / 2.0D, headY, centerX + head / 2.0D, headY + head, ARGB_WHITE);
+		final double[] headCenter = rotatePixel(0.0D, -size * 0.33D, quarters);
+		final double headX = centerX + headCenter[0];
+		final double headY = centerY + headCenter[1];
+		fill(poseStack, headX - head / 2.0D, headY - head / 2.0D, headX + head / 2.0D, headY + head / 2.0D,
+				ARGB_WHITE);
 		final double thickness = Math.max(1.0D, Math.round(size * 0.045D));
-		personStroke(poseStack, centerX, centerY - size * 0.19D, centerX, centerY + size * 0.02D, thickness);
-		personStroke(poseStack, centerX + size * 0.03D, centerY - size * 0.16D, centerX + size * 0.13D,
-				centerY + size * 0.01D, thickness);
-		personStroke(poseStack, centerX - size * 0.03D, centerY - size * 0.16D, centerX - size * 0.17D,
-				centerY - size * 0.05D, thickness);
-		personStroke(poseStack, centerX + size * 0.02D, centerY + size * 0.02D, centerX + size * 0.12D,
-				centerY + size * 0.32D, thickness);
-		personStroke(poseStack, centerX - size * 0.02D, centerY + size * 0.02D, centerX - size * 0.16D,
-				centerY + size * 0.20D, thickness);
+		personStrokeRotated(poseStack, centerX, centerY, 0.0D, -size * 0.19D, 0.0D, size * 0.02D, thickness,
+				quarters);
+		personStrokeRotated(poseStack, centerX, centerY, size * 0.03D, -size * 0.16D, size * 0.13D,
+				size * 0.01D, thickness, quarters);
+		personStrokeRotated(poseStack, centerX, centerY, -size * 0.03D, -size * 0.16D, -size * 0.17D,
+				-size * 0.05D, thickness, quarters);
+		personStrokeRotated(poseStack, centerX, centerY, size * 0.02D, size * 0.02D, size * 0.12D,
+				size * 0.32D, thickness, quarters);
+		personStrokeRotated(poseStack, centerX, centerY, -size * 0.02D, size * 0.02D, -size * 0.16D,
+				size * 0.20D, thickness, quarters);
+	}
+
+	/** 人形要顺时针转几个 90 度：让头朝车流方向（与箭头一致）。 */
+	private static int personQuarters(Direction facing) {
+		if (facing.getStepZ() < 0) {
+			return 2;
+		}
+		if (facing.getStepZ() > 0) {
+			return 0;
+		}
+		return facing.getStepX() > 0 ? 3 : 1;
+	}
+
+	/** 屏幕偏移按 90 度的整数倍顺时针旋转（GUI 坐标，y 向下）。 */
+	private static double[] rotatePixel(double dx, double dy, int quarters) {
+		double x = dx;
+		double y = dy;
+		for (int i = 0; i < (quarters & 3); i++) {
+			final double nx = -y;
+			final double ny = x;
+			x = nx;
+			y = ny;
+		}
+		return new double[] { x, y };
+	}
+
+	/** 先在“人形自己的坐标”里给两端点，再整体旋转后逐像素画。 */
+	private void personStrokeRotated(PoseStack poseStack, double centerX, double centerY, double dx1, double dy1,
+			double dx2, double dy2, double thickness, int quarters) {
+		final double[] a = rotatePixel(dx1, dy1, quarters);
+		final double[] b = rotatePixel(dx2, dy2, quarters);
+		personStroke(poseStack, centerX + a[0], centerY + a[1], centerX + b[0], centerY + b[1], thickness);
 	}
 
 	/** 用一串小方块画一根粗线（屏幕坐标，不旋转）：小尺寸下比斜矩形稳，不会漏像素。 */
@@ -1323,12 +1835,9 @@ public class CustomPhaseDashboardScreen extends Screen {
 		if (display == null) {
 			final TrafficLightC3Block block = light.block();
 			display = block == null ? Display.OFF : block.phaseAt(level, pos, gameTime);
-			if (block instanceof TrafficLightR2PlanBlock pedestrian) {
-				greenRemaining = pedestrian.greenRemaining(gameTime);
-			} else if (block instanceof TrafficLightPlanBlock plan && display.isGreenFamily()) {
-				greenRemaining = TrafficLightPlan.greenRemaining(plan.preset(), plan.axis(), plan.function(),
-						gameTime);
-			}
+			// 绿灯末段闪烁一律走带位置的版本：那里才会把这道灯的初始时间偏移算进去，
+			// 否则地图上的小灯点会比世界里的灯早 / 晚几秒灭。
+			greenRemaining = block == null ? -1 : block.greenRemainingAt(level, pos, gameTime);
 		} else if (display.isGreenFamily()) {
 			greenRemaining = CustomPhaseClientData.greenRemainingAt(level, pos, gameTime);
 		}
@@ -1357,8 +1866,12 @@ public class CustomPhaseDashboardScreen extends Screen {
 		}
 		this.popupLight = light;
 		this.popupVisible = true;
-		// 人行灯没有黄闪，菜单只有绿 / 红 / 关三行
-		this.popupRows = light.pedestrian() ? 3 : POPUP_ROWS;
+		// 车灯和人行灯同一套四态：绿 / 红 / 闪 / 关（人行灯的“闪”就是黄色 88 亮灭）；
+		// 这盏灯现在就是绿时，把“红”提到第一行
+		this.popupRows = POPUP_ROWS;
+		final long key = CustomPhaseJunction.columnKey(light.x(), light.z());
+		this.popupOrder = this.phaseDraft.stateOf(key) == CustomPhaseJunction.LIGHT_GREEN
+				? POPUP_ORDER_RED_FIRST : POPUP_ORDER_DEFAULT;
 		this.popupX = Math.max(PANEL + 2, Math.min(this.width - POPUP_WIDTH - 2, mouseX));
 		this.popupY = Math.max(2, Math.min(this.height - POPUP_ROW * this.popupRows - 2, mouseY));
 	}
@@ -1375,18 +1888,7 @@ public class CustomPhaseDashboardScreen extends Screen {
 			return;
 		}
 		final long key = CustomPhaseJunction.columnKey(light.x(), light.z());
-		final int state = light.pedestrian() ? switch (row) {
-			case 0 -> CustomPhaseJunction.LIGHT_GREEN;
-			case 1 -> CustomPhaseJunction.LIGHT_RED;
-			case 2 -> CustomPhaseJunction.LIGHT_OFF;
-			default -> -1;
-		} : switch (row) {
-			case 0 -> CustomPhaseJunction.LIGHT_GREEN;
-			case 1 -> CustomPhaseJunction.LIGHT_RED;
-			case 2 -> CustomPhaseJunction.LIGHT_OFF;
-			case 3 -> CustomPhaseJunction.LIGHT_FLASH;
-			default -> -1;
-		};
+		final int state = row >= 0 && row < this.popupOrder.length ? this.popupOrder[row] : -1;
 		if (state >= 0) {
 			this.phaseDraft.setState(key, state);
 		}
@@ -1405,15 +1907,35 @@ public class CustomPhaseDashboardScreen extends Screen {
 		for (int row = 1; row < rows; row++) {
 			fillRect(poseStack, x + 4, y + row * POPUP_ROW, x + POPUP_WIDTH - 4, y + row * POPUP_ROW + 1, 0xFF565656);
 		}
-		final int[] colors = { ARGB_GREEN, ARGB_RED, ARGB_GRAY, ARGB_AMBER };
 		for (int row = 0; row < rows; row++) {
-			fillRect(poseStack, x + 6, y + row * POPUP_ROW + 5, x + 14, y + row * POPUP_ROW + 13, colors[row]);
+			final int state = this.popupOrder[row];
+			fillRect(poseStack, x + 6, y + row * POPUP_ROW + 5, x + 14, y + row * POPUP_ROW + 13, popupColor(state));
 			fillRect(poseStack, x + 6, y + row * POPUP_ROW + 5, x + 14, y + row * POPUP_ROW + 6, 0xFF000000);
 		}
-		final String[] labels = { "绿", "红", "关", "闪" };
 		for (int row = 0; row < rows; row++) {
-			drawText(poseStack, this.font,  labels[row], x + 20, y + row * POPUP_ROW + 5, ARGB_WHITE, true);
+			drawText(poseStack, this.font, popupLabel(this.popupOrder[row]), x + 20,
+					y + row * POPUP_ROW + 5, ARGB_WHITE, true);
 		}
+	}
+
+	/** 菜单里每个状态的小色块。 */
+	private static int popupColor(int state) {
+		return switch (state) {
+			case CustomPhaseJunction.LIGHT_GREEN -> ARGB_GREEN;
+			case CustomPhaseJunction.LIGHT_RED -> ARGB_RED;
+			case CustomPhaseJunction.LIGHT_FLASH -> ARGB_AMBER;
+			default -> ARGB_GRAY;
+		};
+	}
+
+	/** 菜单里的文字：绿 / 红 / 闪 / 关（“关”不是“灭”）。 */
+	private static String popupLabel(int state) {
+		return switch (state) {
+			case CustomPhaseJunction.LIGHT_GREEN -> "绿";
+			case CustomPhaseJunction.LIGHT_RED -> "红";
+			case CustomPhaseJunction.LIGHT_FLASH -> "闪";
+			default -> "关";
+		};
 	}
 
 	/** 点到哪个灯像素：先按格子命中，点偏一点就取最近的一盏。 */
@@ -1461,7 +1983,8 @@ public class CustomPhaseDashboardScreen extends Screen {
 			return true;
 		}
 		if (button == 0 && this.insideMap(mouseX, mouseY)) {
-			if (this.mode == Mode.DRAW_JUNCTION) {
+			if (this.mode == Mode.DRAW_JUNCTION || this.mode == Mode.DRAW_AVOID
+					|| this.mode == Mode.EDIT_AVOID) {
 				this.draggingRect = true;
 				this.dragStartX = this.worldX(mouseX);
 				this.dragStartZ = this.worldZ(mouseY);
@@ -1486,7 +2009,8 @@ public class CustomPhaseDashboardScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-		if (this.draggingRect && this.mode == Mode.DRAW_JUNCTION) {
+		if (this.draggingRect && (this.mode == Mode.DRAW_JUNCTION || this.mode == Mode.DRAW_AVOID
+				|| this.mode == Mode.EDIT_AVOID)) {
 			this.dragEndX = this.worldX(Math.max(PANEL, Math.min(this.width - 1, mouseX)));
 			this.dragEndZ = this.worldZ(Math.max(0, Math.min(this.height - 1, mouseY)));
 			this.updateDraftRect();
@@ -1495,7 +2019,8 @@ public class CustomPhaseDashboardScreen extends Screen {
 		if (this.pressInMap && (Math.abs(mouseX - this.pressX) > 3.0D || Math.abs(mouseY - this.pressY) > 3.0D)) {
 			this.pressDragged = true;
 		}
-		if ((this.panning || this.pressInMap && this.pressDragged) && this.mode != Mode.DRAW_JUNCTION) {
+		if ((this.panning || this.pressInMap && this.pressDragged) && this.mode != Mode.DRAW_JUNCTION
+				&& this.mode != Mode.DRAW_AVOID && this.mode != Mode.EDIT_AVOID) {
 			final double scale = Math.max(SCALE_LOWER_LIMIT, this.scale);
 			this.centerX -= dragX / scale;
 			this.centerZ -= dragY / scale;
@@ -1507,6 +2032,12 @@ public class CustomPhaseDashboardScreen extends Screen {
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
 		if (this.draggingRect) {
 			this.draggingRect = false;
+			// 编辑避让区间时只是在图上点了一下（没拖动）：把框恢复成进来时的样子，别缩成 1 格
+			if (this.mode == Mode.EDIT_AVOID && this.avoidDraft != null
+					&& this.dragStartX == this.dragEndX && this.dragStartZ == this.dragEndZ) {
+				this.avoidDraft.setRect(this.avoidEditFromX, this.avoidEditFromZ, this.avoidEditToX,
+						this.avoidEditToZ);
+			}
 			return true;
 		}
 		final boolean pressed = this.pressInMap;
@@ -1523,6 +2054,7 @@ public class CustomPhaseDashboardScreen extends Screen {
 		return handled || pressed;
 	}
 
+	// 1.20.1 的 Screen#mouseScrolled 只有 (x, y, amount) 三个参数，没有横向滚动量
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double verticalAmount) {
 		if (this.insideList(mouseX, mouseY)) {
@@ -1574,8 +2106,17 @@ public class CustomPhaseDashboardScreen extends Screen {
 					this.onCancel();
 					return true;
 				}
+				case DRAW_AVOID, EDIT_AVOID -> {
+					this.onCancel();
+					return true;
+				}
 				case PHASES -> {
 					this.applyAndExit();
+					return true;
+				}
+				case AVOID_ZONES -> {
+					// 避让界面按 ESC 直接关掉整个界面，不回相位页
+					this.onClose();
 					return true;
 				}
 				default -> {
@@ -1682,6 +2223,12 @@ public class CustomPhaseDashboardScreen extends Screen {
 		if (this.draft != null) {
 			this.draft.setRect(this.dragStartX, this.dragStartZ, this.dragEndX, this.dragEndZ);
 			this.hasRect = true;
+		} else if (this.avoidDraft != null) {
+			this.avoidDraft.setRect(this.dragStartX, this.dragStartZ, this.dragEndX, this.dragEndZ);
+			this.hasRect = true;
 		}
+		// 拖出框之后「完成」才亮起来
+		this.buttonDone.active = !(this.mode == Mode.DRAW_JUNCTION || this.mode == Mode.DRAW_AVOID)
+				|| this.hasRect;
 	}
 }

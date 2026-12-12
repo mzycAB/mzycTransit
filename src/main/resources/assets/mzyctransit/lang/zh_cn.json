@@ -1,4 +1,6 @@
 {
+  "item.mzyctransit.avoid_connector": "避让区间创建器",
+  "item.mzyctransit.avoid_remover": "避让区间移除器",
 	"block.mzyctransit.bd_pole_1": "粗灰色圆杆",
 	"block.mzyctransit.bd_pole_2": "细灰色杆",
 	"block.mzyctransit.bd_pole_3": "细灰色弯杆",

@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "VehicleStopMixinMtr3",
-    "VehicleStopMixinMtr4"
+    "VehicleStopMixinMtr4",
+    "VehicleAccess"
   ],
   "injectors": {
     "defaultRequire": 0

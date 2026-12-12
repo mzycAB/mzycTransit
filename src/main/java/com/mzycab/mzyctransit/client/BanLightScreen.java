@@ -71,9 +71,27 @@ public class BanLightScreen extends Screen {
 	private TrafficLightPlan.Function function = TrafficLightPlan.Function.STRAIGHT;
 	private TrafficLightPlan.StraightStyle style = TrafficLightPlan.StraightStyle.CIRCLE;
 	private boolean pedestrian;
-	/** 目标是右转控制牌（竖牌 / 横牌）时，只有一枚圆圈按钮。 */
+	/** 目标方块是右转控制牌（竖牌 / 横牌）时，只有一枚圆圈按钮。 */
 	private boolean sign;
 	private int mask;
+
+	/** 输入框尺寸与「红绿灯刷子」界面（相位 6 的时长设置）里那只完全一致。 */
+	private static final int FIELD_WIDTH = 140;
+	private static final int FIELD_HEIGHT = 20;
+	/** 输入框贴左上角时的边距，上沿让开标题那一行。 */
+	private static final int FIELD_MARGIN = 6;
+	private static final int FIELD_TOP = 18;
+	/** 输入框与说明文字之间的间距。 */
+	private static final int FIELD_LABEL_GAP = 6;
+	/** 说明文字（输入框本身不带提示文字，悬停也不弹字）。 */
+	private static final String OFFSET_LABEL = "偏移时间（秒）";
+
+	/** 初始时间偏移输入框：只对灯类目标显示，右转控制牌没有这回事。 */
+	private net.minecraft.client.gui.components.EditBox offsetField;
+	/** 当前显示（尚未提交）的偏移秒数。 */
+	private int offsetSeconds;
+	/** 打开界面时读到的偏移，用来判“关界面要不要发一次包”。 */
+	private int offsetOnOpen;
 
 	private final List<Tile> tiles = new ArrayList<>();
 
@@ -115,6 +133,53 @@ public class BanLightScreen extends Screen {
 		for (int index = 0; index < specs.size(); index++) {
 			this.tiles.add(new Tile(left + index * (TILE + GAP), top, specs.get(index)));
 		}
+
+		// 初始时间偏移输入框：贴在界面左上角，尺寸与「红绿灯刷子」界面那只一致；
+		// 灯类目标一直在（相位 6 / 常亮灯填了服务端也不用），右转控制牌不是灯，不摆这颗框。
+		this.offsetField = null;
+		if (this.block != null && !this.sign) {
+			net.minecraft.client.gui.components.EditBox field = new net.minecraft.client.gui.components.EditBox(
+					this.font, FIELD_MARGIN, FIELD_TOP, FIELD_WIDTH, FIELD_HEIGHT,
+					new TextComponent(OFFSET_LABEL));
+			field.setMaxLength(3);
+			field.setFilter(text -> text.matches("\\d*"));
+			field.setValue(Integer.toString(this.offsetSeconds));
+			field.setResponder(text -> this.offsetSeconds = text.isEmpty() ? 0
+					: Math.min(TrafficLightDisplayBlockEntity.MAX_OFFSET_SECONDS, Integer.parseInt(text)));
+			this.offsetField = field;
+			this.addRenderableWidget(field);
+			// 点开界面就能直接敲数字（不用先点一下框）
+			this.setInitialFocus(field);
+		}
+	}
+
+	/** 回车提交：把输入框里的秒数发给服务端。 */
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (keyCode == 257 && this.offsetField != null) {
+			this.offsetField.setFocus(false);
+			this.sendOffset();
+			return true;
+		}
+		return super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
+	/** 关界面时补一次提交：输入完直接按 ESC 也不会白填。 */
+	@Override
+	public void onClose() {
+		this.sendOffset();
+		super.onClose();
+	}
+
+	private void sendOffset() {
+		if (this.offsetField == null || this.offsetSeconds == this.offsetOnOpen) {
+			return;
+		}
+		this.offsetOnOpen = this.offsetSeconds;
+		FriendlyByteBuf buf = MzycNetwork.buf();
+		buf.writeBlockPos(this.pos);
+		buf.writeVarInt(this.offsetSeconds);
+		MzycNetwork.sendToServer(MzycTransit.LIGHT_OFFSET_CHANNEL, buf);
 	}
 
 	/** 读客户端已知的目标方块：功能 / 样式决定按钮画什么，掩码决定哪些已经封了。 */
@@ -138,6 +203,9 @@ public class BanLightScreen extends Screen {
 		}
 		if (blockEntity instanceof TrafficLightDisplayBlockEntity display) {
 			this.mask = display.bannedMask();
+			// 初始时间偏移：框里先填上灯当前的值，改完才发包
+			this.offsetSeconds = display.offsetSeconds();
+			this.offsetOnOpen = this.offsetSeconds;
 		}
 		if (state.getBlock() instanceof TrafficLightR2PlanBlock) {
 			this.pedestrian = true;
@@ -155,9 +223,16 @@ public class BanLightScreen extends Screen {
 		this.renderBackground(poseStack);
 		super.render(poseStack, mouseX, mouseY, partialTick);
 		GuiComponent.drawCenteredString(poseStack, this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
+		// 输入框右侧的说明文字：跟着输入框实际位置走，左端与输入框右侧留 6px
+		if (this.offsetField != null) {
+			int labelX = this.offsetField.x + FIELD_WIDTH + FIELD_LABEL_GAP;
+			int labelY = this.offsetField.y + (FIELD_HEIGHT - 8) / 2;
+			GuiCompat.drawText(poseStack, this.font, OFFSET_LABEL, labelX, labelY, LABEL_COLOUR, false);
+		}
 		if (this.block != null) {
-			GuiComponent.drawCenteredString(poseStack, this.font, this.block.getName(), this.width / 2, 26,
-					LABEL_COLOUR);
+			// 输入框占着左上角这一条，方块名往下让一行，免得压在框上
+			GuiComponent.drawCenteredString(poseStack, this.font, this.block.getName(), this.width / 2,
+					this.offsetField != null ? 42 : 26, LABEL_COLOUR);
 		}
 
 		Tile hovered = null;

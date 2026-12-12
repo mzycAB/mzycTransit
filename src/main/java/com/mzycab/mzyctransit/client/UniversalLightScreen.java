@@ -171,6 +171,9 @@ public class UniversalLightScreen extends Screen {
 	private static TrafficLightPlan.StraightStyle straightStyle = TrafficLightPlan.StraightStyle.CIRCLE;
 	private static int compactPreset = 1;
 
+	/** 初始时间偏移（秒）：和当前页号一样按客户端记忆，新建灯时自动带上。 */
+	private static int offsetSeconds;
+
 	static {
 		loadSettings();
 	}
@@ -195,6 +198,9 @@ public class UniversalLightScreen extends Screen {
 				compactPreset = Math.min(Math.max(root.get("compact_preset").getAsInt(), 1),
 						MzycTransit.PAGE_STATIC);
 			}
+			if (root.has("offset_seconds")) {
+				offsetSeconds = clampOffset(root.get("offset_seconds").getAsInt());
+			}
 		} catch (IOException | RuntimeException exception) {
 			MzycTransit.LOGGER.warn("读取全能红绿灯界面设置失败，改用默认值", exception);
 		}
@@ -205,6 +211,7 @@ public class UniversalLightScreen extends Screen {
 		root.addProperty("offset_enabled", offsetEnabled);
 		root.addProperty("straight_style", straightStyle.id());
 		root.addProperty("compact_preset", compactPreset);
+		root.addProperty("offset_seconds", offsetSeconds);
 		try {
 			Files.createDirectories(CONFIG_PATH.getParent());
 			Files.writeString(CONFIG_PATH, GSON.toJson(root), StandardCharsets.UTF_8);
@@ -222,6 +229,32 @@ public class UniversalLightScreen extends Screen {
 	private final List<Tile> compactTiles = new ArrayList<>();
 	/** 按钮回调里改设置，重建推到下一帧开头，避免点击时改动控件列表。 */
 	private boolean needsRebuild;
+
+	/** 输入框尺寸与「红绿灯刷子」界面（相位 6 的时长设置）里那只完全一致。 */
+	private static final int FIELD_WIDTH = 140;
+	private static final int FIELD_HEIGHT = 20;
+	/** 输入框贴左上角时的边距，上沿让开标题那一行。 */
+	private static final int FIELD_MARGIN = 6;
+	private static final int FIELD_TOP = 18;
+	/** 输入框与说明文字之间的间距。 */
+	private static final int FIELD_LABEL_GAP = 6;
+	/** 说明文字（输入框本身不带提示文字，悬停也不弹字）。 */
+	private static final String OFFSET_LABEL = "偏移时间（秒）";
+	/** 标签颜色：跟界面里的说明文字同一档灰。 */
+	private static final int LABEL_COLOUR = 0xFFD0D0D0;
+
+	/** 左上角的偏移输入框：每一页都在，服务端按页号决定收不收。 */
+	private net.minecraft.client.gui.components.EditBox offsetField;
+
+	/** 只有相位 1..5 的灯吃“初始时间偏移”：相位 6 由按钮触发，常亮灯不走时钟。 */
+	private static boolean hasOffsetPage(int page) {
+		return page >= 1 && page <= TrafficLightPlan.PRESET_COUNT;
+	}
+
+	private static int clampOffset(int seconds) {
+		return Math.max(0, Math.min(
+				com.mzycab.mzyctransit.block.entity.TrafficLightDisplayBlockEntity.MAX_OFFSET_SECONDS, seconds));
+	}
 
 	public UniversalLightScreen(BlockPos pos, Direction facing, Block origin) {
 		super(new TranslatableComponent("screen.mzyctransit.universal_light"));
@@ -244,6 +277,19 @@ public class UniversalLightScreen extends Screen {
 	private void rebuildLayout() {
 		this.clearWidgets();
 		this.compactTiles.clear();
+
+		// 左上角的「偏移时间（秒）」：每一页都在、每一页都能输入（相位 6 / 常亮页填了不生效，
+		// 服务端按页号决定收不收）。说明文字画在框右侧（见 render），框内无占位字、悬停不弹提示。
+		this.offsetField = new net.minecraft.client.gui.components.EditBox(this.font, FIELD_MARGIN, FIELD_TOP,
+				FIELD_WIDTH, FIELD_HEIGHT, new TextComponent(OFFSET_LABEL));
+		this.offsetField.setMaxLength(3);
+		this.offsetField.setFilter(text -> text.matches("\\d*"));
+		this.offsetField.setValue(Integer.toString(offsetSeconds));
+		this.offsetField.setResponder(text -> offsetSeconds = text.isEmpty() ? 0
+				: clampOffset(Integer.parseInt(text)));
+		this.addRenderableWidget(this.offsetField);
+		// 输入框刚建出来就拿到焦点，点开界面直接能敲数字（不用先点一下框）
+		this.setInitialFocus(this.offsetField);
 
 		// 每个按钮的宽度按它所有可能的文本取最宽的那一个，切换时不改宽度，位置就不会挪
 		int styleWidth = Math.max(56,
@@ -339,6 +385,12 @@ public class UniversalLightScreen extends Screen {
 		this.renderBackground(poseStack);
 		super.render(poseStack, mouseX, mouseY, partialTick);
 		drawCenteredStringSafe(poseStack, this.font,  this.title, this.width / 2, 6, 0xFFFFFFFF);
+		// 偏移输入框右侧的说明文字（框内不带占位字，悬停也不弹提示）
+		if (this.offsetField != null) {
+			int labelX = this.offsetField.x + FIELD_WIDTH + FIELD_LABEL_GAP;
+			int labelY = this.offsetField.y + (FIELD_HEIGHT - 8) / 2;
+			drawText(poseStack, this.font, OFFSET_LABEL, labelX, labelY, LABEL_COLOUR, false);
+		}
 
 		Tile hovered = renderCompact(poseStack, mouseX, mouseY);
 
@@ -547,6 +599,8 @@ public class UniversalLightScreen extends Screen {
 		buf.writeVarInt(style.ordinal());
 		buf.writeVarInt(variant);
 		buf.writeVarInt(tile.color());
+		// 末尾追加“初始时间偏移（秒）”：服务端按页号决定收不收（相位 6 / 常亮页不生效）
+		buf.writeVarInt(hasOffsetPage(tile.preset()) ? clampOffset(offsetSeconds) : 0);
 		MzycNetwork.sendToServer(MzycTransit.REPLACE_LIGHT_CHANNEL, buf);
 	}
 

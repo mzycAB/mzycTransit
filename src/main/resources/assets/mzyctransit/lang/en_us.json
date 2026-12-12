@@ -1,4 +1,6 @@
 {
+  "item.mzyctransit.avoid_connector": "Avoid Zone Tool",
+  "item.mzyctransit.avoid_remover": "Avoid Zone Remover",
 	"block.mzyctransit.bd_pole_1": "Thick Grey Pole",
 	"block.mzyctransit.bd_pole_2": "Thin Grey Pole",
 	"block.mzyctransit.bd_pole_3": "Thin Grey Bent Pole",

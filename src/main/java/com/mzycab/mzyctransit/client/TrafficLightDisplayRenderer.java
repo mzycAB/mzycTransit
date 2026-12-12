@@ -182,6 +182,15 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 		if (display == Display.FLASH_DARK || display == Display.OFF) {
 			return;
 		}
+		// 避让区间：列车进这一段时临时盖住相位板（绿读秒 / 黄 / 红读秒），列车走了自动交回。
+		// 只有此刻本来就是绿的灯参与（红 / 黄 / 关 的灯不跟着避让变）。
+		{
+			Display avoided = AvoidClient.displayAt(entity.getBlockPos(), display);
+			if (avoided != null) {
+				display = avoided;
+				greenRemaining = -1;
+			}
+		}
 		// 绿灯最后 3 秒：灯镜 / 箭头灭-亮各 7.5 tick 交替 4 次。数字不参与，始终显示。
 		final boolean lampDark = GreenFlash.isDark(greenRemaining - partialTick);
 		// 灯镜与倒计时数字各封各的：红灯位只管灯镜，红数字位只管数字；
@@ -249,6 +258,15 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 						? CustomPhaseClientData.greenRemainingAt(level, pos, gameTime) : 0;
 			}
 		}
+		// 避让区间：这段时间这盏人形灯整段跟避让走（绿读秒 / 黄 / 红）；只有此刻为绿的才参与
+		{
+			Display avoided = AvoidClient.displayAt(pos, display);
+			if (avoided != null) {
+				display = avoided;
+				fromJunction = true;
+				greenRemaining = -1;
+			}
+		}
 		// 读秒窗口内人形改用“靠左缩窄”的一版，好让右边的黄色数字有位置；窗口外人形居中
 		final boolean counting = greenRemaining > 0 && greenRemaining <= TrafficLightR2PlanBlock.COUNTDOWN_WINDOW_TICKS;
 		final boolean lampDark = GreenFlash.isDark(greenRemaining - partialTick);
@@ -266,6 +284,16 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 		}
 		final boolean digitBanned = (banned & TrafficLightC3Block.BAN_GREEN_DIGIT) != 0;
 		final Direction facing = state.getValue(TrafficLightOverlayBlock.FACING);
+		// 相位 5 没被路口接管（含路口相位里被设成“闪”的列）：行人没有人形可亮，
+		// 只让黄色 88 跟着黄闪节奏亮灭，和同组车灯的黄闪同一拍。
+		if (block.preset() == TrafficLightPlan.FLASHING_PRESET && !fromJunction) {
+			final boolean on = Math.floorMod(gameTime, (long) TrafficLightPlan.FLASH_PERIOD_TICKS)
+					< TrafficLightPlan.FLASH_ON_TICKS;
+			if (on && !digitBanned) {
+				renderLamp(r2State(PedestrianDisplay.S88, facing), poseStack, bufferSource, packedOverlay);
+			}
+			return;
+		}
 		if (counting) {
 			// 读秒：人形和数字是同一个模型的两个部件，一定在同一格、数字一定在人形右边。
 			// 四种组合分开画：人+数字 / 只有人 / 只有数字 / 都没有。

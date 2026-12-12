@@ -47,13 +47,23 @@ public final class CopiedSignalItems {
 	 */
 	public static final String[] COLORS = { "white" };
 
-	/** 与原版染料同序的 DyeColor，给 3.2.2 的 ItemSignalModifier 用。 */
-	private static final DyeColor[] DYE_COLORS = { DyeColor.WHITE };
+	/**
+	 * 与原版染料同序的 16 个 DyeColor，给 3.2.2 的 ItemSignalModifier 用。
+	 *
+	 * <p><b>必须是全 16 色：</b>物品名只留了白色，但颜色序号还会被避让区间那套用
+	 * （{@link #ORANGE_COLOUR} = 1 = 橙）。以前这里只放了一个 WHITE，橙色那两件就会
+	 * {@code ArrayIndexOutOfBoundsException} → 被兜底成普通物品，于是创造栏里仍是两件工具，
+	 * 但没有 MTR 物品的橙色外观、悬停说明和“点节点”逻辑，区间也就建不出来。</p>
+	 */
+	private static final DyeColor[] DYE_COLORS = DyeColor.values();
 
 	/** 复制品连接器的注册名前缀（后接颜色名）。 */
 	public static final String CONNECTOR_PREFIX = MzycTransit.MOD_ID + ":signal_connector_";
 	/** 复制品移除器的注册名前缀（后接颜色名）。 */
 	public static final String REMOVER_PREFIX = MzycTransit.MOD_ID + ":signal_remover_";
+
+	/** 避让区间那套用的橙色序号（MTR 的 {@code ItemSignalModifier.COLORS} 里 1 = 橙）。 */
+	public static final int ORANGE_COLOUR = 1;
 
 	/** MTR 4.x：{@code org.mtr.mod.item.ItemSignalModifier(boolean, int, ItemSettings)}。 */
 	private static final int FLAVOUR_MTR4 = 4;
@@ -178,6 +188,21 @@ public final class CopiedSignalItems {
 		return new Item(new Item.Properties().stacksTo(1));
 	}
 
+	/**
+	 * 造一件“MTR 信号连接器/删除器”的复制品：有可用的 MTR 物品类就用它（颜色按 {@code slot}），
+	 * 没有就退化成普通物品。避让区间那套（橙色）也走这里，和白色那套共用同一份反射逻辑。
+	 */
+	public static Item createModifier(boolean connector, int slot) {
+		Item item = null;
+		try {
+			item = createMtrItem(detectFlavour(), connector, slot);
+		} catch (Throwable thrown) {
+			MzycTransit.LOGGER.error("创建" + (connector ? "信号连接器" : "信号删除器")
+					+ "失败（颜色 " + slot + "），改用本模组工具", thrown);
+		}
+		return item != null ? item : ownTool();
+	}
+
 	/** 没有可用的 MTR 物品类：登记 32 个本模组自己的工具物品，仍然按颜色抓住实例给创造栏用。 */
 	private static void registerOwnTools() {
 		for (int i = 0; i < COLORS.length; i++) {
@@ -205,8 +230,8 @@ public final class CopiedSignalItems {
 		try {
 			item = createMtrItem(flavour, connector, slot);
 		} catch (Throwable thrown) {
-			MzycTransit.LOGGER.error("创建 " + (connector ? "连接器" : "移除器") + " 复制品失败（"
-					+ COLORS[slot] + "），该颜色改用本模组工具", thrown);
+			MzycTransit.LOGGER.error("创建 " + (connector ? "连接器" : "移除器") + " 复制品失败（颜色 "
+					+ slot + "），该颜色改用本模组工具", thrown);
 		}
 		if (item == null) {
 			item = ownTool();
