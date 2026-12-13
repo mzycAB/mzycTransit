@@ -22,6 +22,8 @@ import net.minecraft.world.level.block.state.BlockState;
 public class MzycTransitClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
+		// 南昌地铁客户端：界面、渲染事件、PSD 线路配色等，MTR 缺席时不加载
+		com.mzycab.mzyctransit.client.NanchangBridgeClient.init();
 		// 全能红绿灯的界面打开器：方块类在主源码集里，不能直接引用客户端类，
 		// 这里把实现注入进去，专用服务端上该字段为空、右键不做任何反馈。
 		MzycTransit.UNIVERSAL_SCREEN_OPENER = MzycTransitClient::openUniversalScreen;

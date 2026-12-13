@@ -5,7 +5,8 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mzycab.mzyctransit.block.Display;
 import com.mzycab.mzyctransit.mtr.AvoidServer;
 import com.mzycab.mzyctransit.mtr.AvoidZoneItems;
-import com.mzycab.mzyctransit.traffic.CustomPhaseJunction;
+import com.mzycab.mzyctransit.traffic.CustomPhaseJunction;
+
 import com.mzycab.mzyctransit.mtr.SlabNodeSupport;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -179,11 +180,6 @@ public final class AvoidClient {
 			if (!light && !isRailNode(state)) {
 				return InteractionResult.PASS;
 			}
-			if (!remover && light && StopBindingClient.usesLight(pos)) {
-				// 互斥只到“灯”：这盏灯已经连进红绿灯区间，避让这边点了没反应；
-				// 节点可以两边共用（同一段区间既是红绿灯区间，又是避让区间）。
-				return InteractionResult.SUCCESS;
-			}
 			if (remover) {
 				pendingEntry = null;
 				pendingLights.clear();
@@ -338,7 +334,7 @@ public final class AvoidClient {
 		};
 	}
 
-	/** 这盏灯是不是已经连进某条避让链（互斥只到“灯”，节点两边可以共用）。 */
+	/** 这盏灯是不是已经连进某条避让链（查询用；同一盏灯可以同时连红绿灯区间，两者互不排斥）。 */
 	public static boolean usesLight(BlockPos pos) {
 		return byLight.containsKey(pos.asLong());
 	}

@@ -13,6 +13,7 @@ repositories {
 
 loom {
 	splitEnvironmentSourceSets()
+	accessWidenerPath = file("src/main/resources/mzyctransit.accesswidener")
 
 	mods {
 		"mzyctransit" {
@@ -37,6 +38,7 @@ dependencies {
 	// modCompileOnly 会让 Loom 把这份 intermediary 发布的 jar 重新映射成工程使用的
 	// Mojang 官方名，这样 MTR 的类才能直接引用。
 	modCompileOnly files("libs/mtr-4.0.5.jar")
+	compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
 
 	// MTR 3.2.2（旧版线，列车类 mtr.data.Train）：同样只是编译期用，给 VehicleStopMixinMtr3 引用。
 	// 两条线的包名分别是 mtr.* / org.mtr.*，并存不冲突；运行期装哪个版本就只有哪份 mixin 能生效。
