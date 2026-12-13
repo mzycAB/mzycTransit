@@ -5,7 +5,7 @@ issueTrackerURL = "https://github.com/mzycAB/mzycTransit/issues"
 
 [[mods]]
 modId = "mzyctransit"
-version = "1.31.11182"
+version = "1.33.11182.qc"
 displayName = "mzycTransit"
 authors = "crazyjinzai, mzycAB"
 description = '''mzycTransit adds modular traffic light heads, pedestrian signals, poles and mounting hardware to Minecraft, together with a dashboard for junction phase timing, button-triggered signal groups, and optional railway section control. It is a standalone mod: Minecraft Transit Railway is not required, and installing MTR only enables the optional rail integration without affecting MTR's own signalling.'''

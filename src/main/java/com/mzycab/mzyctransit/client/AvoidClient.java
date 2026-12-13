@@ -189,13 +189,6 @@ public final class AvoidClient {
 			if (!light && !isRailNode(state)) {
 				return;
 			}
-			if (!remover && light && StopBindingClient.usesLight(pos)) {
-				// 互斥只到“灯”：这盏灯已经连进红绿灯区间，避让这边点了没反应；
-				// 节点可以两边共用（同一段区间既是红绿灯区间，又是避让区间）。
-				event.setCanceled(true);
-				event.setCancellationResult(InteractionResult.SUCCESS);
-				return;
-			}
 			if (remover) {
 				pendingEntry = null;
 				pendingLights.clear();
