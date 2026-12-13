@@ -199,12 +199,6 @@ public final class StopBindingClient {
 				kind = remover ? StopBindingServer.CLICK_REMOVE_BUTTON : StopBindingServer.CLICK_BUTTON;
 			}
 			if (kind >= 0) {
-				if (!remover && kind == StopBindingServer.CLICK_LIGHT && AvoidClient.usesLight(pos)) {
-					// 互斥只到“灯”：这盏灯已被避让链占用，吃掉这次交互，既不上报也不让
-					// MTR 的连接器去给轨道染色 —— 表现就是“点了没反应”。
-					// 节点两边可以共用，所以点节点不拦。
-					return InteractionResult.SUCCESS;
-				}
 				// 物品自己的选点（MTR 基类的 pos 标签）完全交给物品自己维护：
 				// 连接器“节点→灯→节点”时 pos 要一直停在节点 a 上，第四下才有区间可建，
 				// 因此这里不碰任何 NBT，只把点击报给服务端。

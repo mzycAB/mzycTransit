@@ -1182,6 +1182,11 @@ public class MzycTransit implements ModInitializer {
 					// 成品灯（相位 1–7 全部）不再进创造栏：鼠标中键仍可选取
 				});
 
+		// 南昌地铁（原 Crab Mzyc Transit）：并入本体的可选内容，
+		// MTR 在时才注册方块/物品/方块实体与网络包，未安装时整块内容缺席。
+		if (com.nanchangmetro.NanchangMetro.available()) {
+			com.nanchangmetro.NanchangMetro.init();
+		}
 		LOGGER.info("mzycTransit initialized");
 	}
 

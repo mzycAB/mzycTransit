@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mzycab.mzyctransit.MzycTransit;
 import com.mzycab.mzyctransit.net.RawPayload;
+import com.mzycab.mzyctransit.phase6.DimensionIds;
 import com.mzycab.mzyctransit.traffic.CustomPhaseData;
 import com.mzycab.mzyctransit.traffic.CustomPhaseJunction;
 import com.mzycab.mzyctransit.mtr.SlabNodeSupport;
@@ -217,6 +218,13 @@ public final class AvoidServer {
 	 * 现在一窗只看启动那一刻的窗口起点，之后只延长红、不改起点，读秒就是单调连续的。</p>
 	 */
 	private static final Map<Integer, ZoneRun> ZONE_RUNS = new ConcurrentHashMap<>();
+	/**
+	 * 每盏灯被区域避让的框接管后的锁存：维度 id → （灯坐标 → 框 id）。
+	 *
+	 * <p>拦车判定（{@link #mergeLightPhase}）和客户端渲染用同一套锁存规则：框的绿 / 黄接管一盏
+	 * 本来绿的灯之后，即使灯自己的相位中途转黄 / 红，也继续按框走，直到这一窗结束。</p>
+	 */
+	private static final Map<String, Map<Long, Integer>> ZONE_HOLDS = new ConcurrentHashMap<>();
 	/** 给列车侧用的只读快照：链没变就一直复用，避免每 tick 每辆车都拷一份。 */
 	private static volatile List<Chain> snapshot = List.of();
 	private static volatile boolean snapshotDirty = true;
@@ -244,6 +252,7 @@ public final class AvoidServer {
 				ZONES.clear();
 			}
 			ZONE_RUNS.clear();
+			ZONE_HOLDS.clear();
 			snapshotDirty = true;
 			PENDING.clear();
 			lastStateHash = Long.MIN_VALUE;
@@ -274,11 +283,6 @@ public final class AvoidServer {
 		boolean node = isRailNode(state);
 		boolean light = isLight(state);
 		if (!node && !light) {
-			return;
-		}
-		if (kind != CLICK_REMOVE && light && StopBindingServer.usesLight(pos)) {
-			// 互斥只到“灯”这一层：这盏灯已经连进红绿灯区间，避让这边不认这次点击；
-			// 节点两边可以共用（同一段区间既是红绿灯区间又是避让区间）。
 			return;
 		}
 		if (kind == CLICK_REMOVE) {
@@ -364,7 +368,7 @@ public final class AvoidServer {
 
 	// ---------------------------------------------------------------- 列车侧观察（模拟线程调用）
 
-	/** 给红绿灯区间做互斥用：这个位置是不是某条避让链连过的灯。 */
+	/** 这盏灯是不是连过某条避让链（查询用；同一盏灯可以同时连红绿灯区间，两者互不排斥）。 */
 	public static boolean usesLight(BlockPos pos) {
 		synchronized (CHAINS) {
 			for (Chain chain : CHAINS) {
@@ -374,6 +378,97 @@ public final class AvoidServer {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * 这盏灯此刻被避让接管后的相位，交给红绿灯区间决定“拦不拦车”。
+	 *
+	 * <p>同一盏灯可以同时连进红绿灯区间和避让区间：避让区间里一有车变红，红绿灯区间里的列车
+	 * 就该停在这一端等它过去；避让的绿读秒阶段则照常放行。</p>
+	 *
+	 * <p><b>编码</b>与 {@link StopLink#PHASE_OFF} 等一一对应（0 灭 / 1 绿 / 2 黄 / 3 红），
+	 * 合并规则和客户端渲染 {@code AvoidClient.displayAt} 保持一致：</p>
+	 * <ul>
+	 *   <li>区域避让的框优先于逐灯连线的链；</li>
+	 *   <li>红是安全信息，压过灯自己的颜色；</li>
+	 *   <li>框的绿 / 黄只接管<b>此刻本来就绿</b>的灯，接管后锁存到这一窗结束
+	 *       （读秒读到一半不会因为灯自己的相位转黄 / 红而跳回去）；</li>
+	 *   <li>链的绿 / 黄 / 红一律接管（这段区间就是按这条链建的，灯自己的相位让位）。</li>
+	 * </ul>
+	 *
+	 * @param ownPhase 灯自己的相位（已含相位板 / 按钮分组 / 路口接管），编码同上
+	 * @return 合并后的相位，编码同上
+	 */
+	public static int mergeLightPhase(ServerLevel level, BlockPos pos, int ownPhase) {
+		if (level == null) {
+			return ownPhase;
+		}
+		int zone = zonePhase(level, pos, ownPhase);
+		if (zone >= 0) {
+			return zone;
+		}
+		int best = -1;
+		synchronized (CHAINS) {
+			for (Chain chain : CHAINS) {
+				if (chain.state == STATE_IDLE || !chain.hasLight(pos)) {
+					continue;
+				}
+				if (chain.state > best) {
+					best = chain.state;
+				}
+			}
+		}
+		return best < 0 ? ownPhase : best;
+	}
+
+	/** 区域避让那一层：这盏灯没被任何框接管时返回 -1。规则与客户端同一套（含锁存）。 */
+	private static int zonePhase(ServerLevel level, BlockPos pos, int ownPhase) {
+		final String dimension = DimensionIds.of(level);
+		final Map<Long, Integer> holds = ZONE_HOLDS.computeIfAbsent(dimension,
+				key -> new ConcurrentHashMap<>());
+		final long key = pos.asLong();
+		final Integer held = holds.get(key);
+		int best = -1;
+		int bestId = 0;
+		for (CustomPhaseJunction.AvoidZone zone : CustomPhaseData.get(level).zones()) {
+			if (!zone.contains(pos.getX(), pos.getZ())) {
+				continue;
+			}
+			int state = zoneStateCode(zone.id());
+			if (state <= STATE_IDLE) {
+				continue;
+			}
+			// 更“红”的框优先；同级别时留在原来锁着的那个框上，不在重叠框之间来回切色
+			boolean better = state > best || (state == best && held != null && held == zone.id());
+			if (!better) {
+				continue;
+			}
+			best = state;
+			bestId = zone.id();
+		}
+		if (best < 0) {
+			holds.remove(key);
+			return -1;
+		}
+		// 绿 / 黄只接管本来就绿的灯；红 / 黄 / 灭的灯保持自己的颜色（红是安全信息）
+		if ((best == STATE_GREEN || best == STATE_YELLOW) && held == null
+				&& ownPhase != StopLink.PHASE_GREEN) {
+			return -1;
+		}
+		holds.put(key, bestId);
+		return best;
+	}
+
+	/** 某个避让区间这一 tick 的状态码；不在 {@link #ZONES} 里（空闲）返回 {@link #STATE_IDLE}。 */
+	private static int zoneStateCode(int zoneId) {
+		synchronized (CHAINS) {
+			for (ZoneState zone : ZONES) {
+				if (zone.zoneId == zoneId) {
+					return zone.state;
+				}
+			}
+		}
+		return STATE_IDLE;
 	}
 
 	/** 拷贝一份链表给观察者（模拟线程用），链没变时直接复用上一份。 */

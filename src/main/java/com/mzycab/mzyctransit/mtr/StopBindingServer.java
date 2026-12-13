@@ -198,11 +198,6 @@ public final class StopBindingServer {
 			return;
 		}
 		LAST_CLICK.put(id, new Click(kind, pos, now));
-		if (kind == CLICK_LIGHT && AvoidServer.usesLight(pos)) {
-			// 互斥只到“灯”这一层：这盏灯已经被避让区间占用，红绿灯区间不再接受
-			// （节点可以两边共用：同一段区间既可以是红绿灯区间，又可以是避让区间）
-			return;
-		}
 		if (kind == CLICK_NODE || kind == CLICK_REMOVE_NODE) {
 			// 端点必须是 MTR 的区间节点；点到别处（杆子、站台、红绿灯）一律不认
 			BlockState nodeState = player.level().getBlockState(pos);
@@ -938,8 +933,9 @@ public final class StopBindingServer {
 	 * 黄闪灯”，挂进闭塞区间时不拦车），被接管后按路口算出来的红/绿/黄走。相位 1–4 的灯一律按
 	 * 自己的相位表走。</p>
 	 *
-	 * <p>这里不含任何方块读取：相位表灯只吃 {@code gameTime}，相位 6 的灯查的是内存里的按钮分组，
-	 * 相位 5 的路口覆盖查的是存档里的相位数据，所以区块卸载与否结果都一样。</p>
+	 * <p>这里不含任何“会加载区块”的读取：相位表灯吃 {@code gameTime + 该灯的初始偏移}，
+	 * 相位 6 的灯查的是内存里的按钮分组，相位 5 的路口覆盖查的是存档里的相位数据，
+	 * 所以区块卸载与否结果都一样（未加载时偏移由 {@link LightSnap} 补上）。</p>
 	 */
 	private static int phaseOfLight(ServerLevel level, BlockPos pos, TrafficLightC3Block light, boolean off,
 			long gameTime, int offsetTicks) {
@@ -960,17 +956,27 @@ public final class StopBindingServer {
 		// 相位 6 的灯只认按钮分组，不参与自定义相位板。
 		Display display = controlling == null ? null
 				: controlling.display(CustomPhaseJunction.columnKey(pos.getX(), pos.getZ()), gameTime);
+		final int phase;
 		if (display == null) {
 			if (controlling != null) {
 				// 路口已被相位接管，但当前相位里这一列是灰色的：保持黄闪，不算绿灯放行
-				return StopLink.PHASE_YELLOW;
-			}
-			if (junctionLight) {
+				phase = StopLink.PHASE_YELLOW;
+			} else if (junctionLight) {
 				// 相位 5 的黄闪灯没被路口接管：它就是“还没配相位的黄闪灯”，不拦车
-				return StopLink.PHASE_GREEN;
+				phase = StopLink.PHASE_GREEN;
+			} else {
+				phase = phaseOfDisplay(light.phaseAt(level, pos, gameTime + offsetTicks));
 			}
-			display = light.phaseAt(level, pos, gameTime + offsetTicks);
+		} else {
+			phase = phaseOfDisplay(display);
 		}
+		// 同一盏灯可以同时连红绿灯区间和避让区间：避让区间里有车时它被压成红，
+		// 这里的闭塞区间就跟着拦车（绿读秒阶段照常放行）。灯自己的颜色是底色。
+		return AvoidServer.mergeLightPhase(level, pos, phase);
+	}
+
+	/** 灯面颜色 → 拦车相位。 */
+	private static int phaseOfDisplay(Display display) {
 		if (display.isGreenFamily()) {
 			return StopLink.PHASE_GREEN;
 		}
