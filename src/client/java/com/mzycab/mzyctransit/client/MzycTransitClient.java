@@ -126,6 +126,12 @@ public class MzycTransitClient implements ClientModInitializer {
 					});
 		}
 
+		// 原 Crab Mzyc Transit 的客户端部分（方块实体渲染器 / 渲染层 / PIDS 动态文字）。
+		// 与主端一致：只有装了 MTR 才启用，未安装时整块跳过。
+		if (com.nanchangmetro.NanchangMetro.available()) {
+			com.nanchangmetro.client.NanchangMetroClient.init();
+		}
+
 		// 其余方块模型均通过 JSON 渲染，无需客户端逻辑。
 	}
 

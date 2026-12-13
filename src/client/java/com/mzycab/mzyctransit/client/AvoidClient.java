@@ -179,11 +179,6 @@ public final class AvoidClient {
 			if (!light && !isRailNode(state)) {
 				return InteractionResult.PASS;
 			}
-			if (!remover && light && StopBindingClient.usesLight(pos)) {
-				// 互斥只到“灯”：这盏灯已经连进红绿灯区间，避让这边点了没反应；
-				// 节点可以两边共用（同一段区间既是红绿灯区间，又是避让区间）。
-				return InteractionResult.SUCCESS;
-			}
 			if (remover) {
 				pendingEntry = null;
 				pendingLights.clear();
@@ -336,11 +331,6 @@ public final class AvoidClient {
 			case AvoidServer.STATE_RED -> bestRed > 0 ? Display.redWith(bestRed) : Display.RED;
 			default -> null;
 		};
-	}
-
-	/** 这盏灯是不是已经连进某条避让链（互斥只到“灯”，节点两边可以共用）。 */
-	public static boolean usesLight(BlockPos pos) {
-		return byLight.containsKey(pos.asLong());
 	}
 
 	// ---------------------------------------------------------------- 绘制

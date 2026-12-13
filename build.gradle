@@ -14,6 +14,10 @@ repositories {
 loom {
 	splitEnvironmentSourceSets()
 
+	// 站名牌的 RenderType / PIDS 字体 / 站名贴图烘焙需要访问原版 protected 字段与内部类
+	// （原 Crab Mzyc Transit 的 nanchangmetro.accesswidener，合并后统一为一份）。
+	accessWidenerPath = file('src/main/resources/mzyctransit.accesswidener')
+
 	mods {
 		"mzyctransit" {
 			sourceSet sourceSets.main
@@ -37,6 +41,9 @@ dependencies {
 	// modCompileOnly 会让 Loom 把这份 intermediary 发布的 jar 重新映射成工程使用的
 	// Mojang 官方名，这样 MTR 的类才能直接引用。
 	modCompileOnly files("libs/mtr-4.0.5.jar")
+
+	// 原 Crab Mzyc Transit 的源码用 @Nullable（原 Forge 版由 Forge 传递提供 javax.annotation）
+	compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
 }
 
 processResources {

@@ -1135,6 +1135,13 @@ public class MzycTransit implements ModInitializer {
 					// 成品灯（相位 1–7 全部）不再进创造栏：鼠标中键仍可选取，见 移植.md §18
 				});
 
+		// 原 Crab Mzyc Transit 的全部内容（屏蔽门 / 屏蔽玻璃 / 司机门 / PIDS / 站名牌 / 香港站台）。
+		// 这些方块与方块实体直接继承 MTR 4 的类型，未安装 MTR 时整块跳过：
+		// mzycTransit 本体仍然不依赖 MTR，装不装都能启动。
+		if (com.nanchangmetro.NanchangMetro.available()) {
+			com.nanchangmetro.NanchangMetro.init();
+		}
+
 		LOGGER.info("mzycTransit initialized");
 	}
 
