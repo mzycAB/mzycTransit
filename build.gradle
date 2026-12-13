@@ -21,6 +21,9 @@ java {
 minecraft {
     mappings channel: 'official', version: '1.20.1'
 
+    // 站名牌自建 RenderType / PIDS 字体：需要把原版几个 protected 字段开成 public
+    accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
+
     copyIdeResources = true
 
     runs {

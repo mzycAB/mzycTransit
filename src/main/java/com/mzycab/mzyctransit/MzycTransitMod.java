@@ -26,5 +26,8 @@ public final class MzycTransitMod {
 	public MzycTransitMod() {
 		IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
 		modBus.addListener(MzycTransit::onRegister);
+		// 南昌地铁（原 Crab Mzyc Transit）：并入本体的可选内容，按已安装 MTR 的主版本
+		// （3.x / 4.x）二选一，只有被选中的那套类会被加载、注册；没装 MTR 时整块缺席。
+		com.mzycab.mzyctransit.mtr.NanchangBridge.init(modBus);
 	}
 }
