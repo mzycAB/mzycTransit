@@ -1787,7 +1787,10 @@ public class CustomPhaseDashboardScreen extends Screen {
 		return mouseX >= left - pad && mouseX <= right + pad && mouseY >= top - pad && mouseY <= bottom + pad;
 	}
 
-	/** 一级界面的实时灯色：绿 / 红 / 黄，黄闪的暗半周期与“关”都是灰；绿灯末 3 秒跟着灭-亮闪。 */
+	/**
+	 * 一级界面的实时灯色：绿 / 红 / 黄，黄闪的暗半周期与“关”都是灰；
+	 * 绿灯末段跟着灭-亮闪（人行灯随 15 秒读秒 1 秒一周期，车灯末 3 秒）。
+	 */
 	private int liveLightColor(LightMark light) {
 		final Level level = Minecraft.getInstance().level;
 		if (level == null) {
@@ -1823,8 +1826,12 @@ public class CustomPhaseDashboardScreen extends Screen {
 		} else if (display.isGreenFamily()) {
 			greenRemaining = CustomPhaseClientData.greenRemainingAt(level, pos, gameTime);
 		}
-		// 绿灯最后 3 秒的“灭”半段：小灯点跟着一起灭成灰，与世界里的灯同步
-		if (GreenFlash.isDark(greenRemaining)) {
+		// 绿灯闪烁的“灭”半段：小灯点跟着一起灭成灰，与世界里的灯同步
+		// （人行灯在最后 15 秒读秒期间按 1 秒周期闪，车灯在最后 3 秒闪）
+		final boolean dark = light.pedestrian()
+				? GreenFlash.isPedestrianDark(greenRemaining)
+				: GreenFlash.isDark(greenRemaining);
+		if (dark) {
 			return ARGB_GRAY;
 		}
 		final String name = display.getSerializedName();

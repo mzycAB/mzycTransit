@@ -209,7 +209,8 @@ public final class Phase6ClientData {
 	}
 
 	/**
-	 * 这根“按钮 ↔ 灯”的线此刻的颜色：直接取那盏灯当前的灯面（含绿灯末段的闪烁灭段）。
+	 * 这根“按钮 ↔ 灯”的线此刻的颜色：直接取那盏灯当前的灯面（含绿灯末段的闪烁灭段：
+	 * 人行灯随 15 秒读秒按 1 秒周期闪，车灯末 3 秒闪）。
 	 *
 	 * <p>灯可能同时接在多颗按钮上，所以按它自己“最新触发的那一组”算，和灯面保持一致。</p>
 	 */
@@ -239,7 +240,11 @@ public final class Phase6ClientData {
 			remaining = Phase6Sequence.vehicleGreenRemaining(pedGreenTicks, triggerTime, gameTime);
 		}
 		if (display.isGreenFamily()) {
-			return GreenFlash.isDark(remaining - partialTick) ? COLOR_OFF : COLOR_GREEN;
+			// 人行绿灯随 15 秒读秒按 1 秒周期闪；车灯仍是最后 3 秒闪
+			final boolean dark = light.pedestrian()
+					? GreenFlash.isPedestrianDark(remaining - partialTick)
+					: GreenFlash.isDark(remaining - partialTick);
+			return dark ? COLOR_OFF : COLOR_GREEN;
 		}
 		if (display.isYellow()) {
 			return COLOR_YELLOW;

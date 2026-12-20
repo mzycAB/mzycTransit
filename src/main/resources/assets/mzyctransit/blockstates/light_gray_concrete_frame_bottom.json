@@ -1,0 +1,19 @@
+{
+	"variants": {
+		"facing=north": {
+			"model": "mzyctransit:block/light_gray_concrete_frame_bottom"
+		},
+		"facing=east": {
+			"model": "mzyctransit:block/light_gray_concrete_frame_bottom",
+			"y": 90
+		},
+		"facing=south": {
+			"model": "mzyctransit:block/light_gray_concrete_frame_bottom",
+			"y": 180
+		},
+		"facing=west": {
+			"model": "mzyctransit:block/light_gray_concrete_frame_bottom",
+			"y": 270
+		}
+	}
+}

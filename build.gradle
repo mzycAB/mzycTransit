@@ -44,11 +44,62 @@ dependencies {
 
 	// 原 Crab Mzyc Transit 的源码用 @Nullable（原 Forge 版由 Forge 传递提供 javax.annotation）
 	compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+
+	// 图片黏贴器的视频解码：JCodec（纯 Java 的 MP4/H.264 解码器），编译期引用并直接打进模组 jar。
+	compileOnly files("libs/jcodec-0.2.5.jar", "libs/jcodec-javase-0.2.5.jar")
+}
+
+// 图片 / 视频图库：扫描 assets/mzyctransit/pictures/ 下所有图片、视频，自动生成 index.json 清单，
+// 把文件放进该目录后重新构建即可“融入游戏”，客户端与服务端读同一份模组资源。
+def pictureDir = file('src/main/resources/assets/mzyctransit/pictures')
+def pictureIndexDir = layout.buildDirectory.dir('generated/pictureIndex')
+tasks.register('generatePictureIndex') {
+	inputs.dir(pictureDir)
+	outputs.dir(pictureIndexDir)
+	doLast {
+		def entries = []
+		def usedIds = new HashSet<String>()
+		if (pictureDir.exists()) {
+			pictureDir.listFiles()?.findAll { it.isFile() }?.sort { it.name.toLowerCase() }?.each { f ->
+				def lowerName = f.name.toLowerCase()
+				def dot = lowerName.lastIndexOf('.')
+				if (dot > 0) {
+					def ext = lowerName.substring(dot + 1)
+					def type = null
+					if (['png', 'jpg', 'jpeg', 'bmp', 'gif'].contains(ext)) {
+						type = 'image'
+					} else if (['mp4', 'm4v', 'mov'].contains(ext)) {
+						type = 'video'
+					}
+					if (type != null) {
+						def base = f.name.substring(0, dot)
+						def id = base
+						if (usedIds.contains(id)) {
+							id = base + '_' + ext
+							def n = 2
+							while (usedIds.contains(id)) {
+								id = base + '_' + ext + '_' + n
+								n++
+							}
+						}
+						usedIds.add(id)
+						entries.add([id: id, file: f.name, name: base, type: type])
+					}
+				}
+			}
+		}
+		def outFile = pictureIndexDir.get().file('assets/mzyctransit/pictures/index.json').asFile
+		outFile.parentFile.mkdirs()
+		outFile.setText(groovy.json.JsonOutput.prettyPrint(
+				groovy.json.JsonOutput.toJson([pictures: entries])), 'UTF-8')
+	}
 }
 
 processResources {
 	// 版本号已直接写在 fabric.mod.json 中，此处不再做占位符替换，避免出现未替换的 ${version}
 	inputs.property "version", project.version
+	dependsOn 'generatePictureIndex'
+	from pictureIndexDir
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -67,6 +118,13 @@ jar {
 
 	from("LICENSE") {
 		rename { "${it}_$projectName"}
+	}
+	// 把 JCodec 视频解码器直接并进模组 jar（仅客户端解码用，服务端不会加载这些类）。
+	from(zipTree("libs/jcodec-0.2.5.jar")) {
+		exclude 'META-INF/**'
+	}
+	from(zipTree("libs/jcodec-javase-0.2.5.jar")) {
+		exclude 'META-INF/**'
 	}
 }
 

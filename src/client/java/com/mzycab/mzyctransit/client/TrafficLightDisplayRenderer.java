@@ -234,7 +234,8 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 	/**
 	 * 人行红绿灯：上下两格人形 + 绿灯最后 15 秒的黄色读秒。
 	 *
-	 * <p>灯格人形跟普通绿灯一样，最后 3 秒灭-亮各 7.5 tick；读秒数字不跟着闪。
+	 * <p>人形绿灯从读秒出现（最后 15 秒）起就灭-亮闪：灭 10 tick / 亮 10 tick，1 秒一个周期；
+	 * 读秒数字不跟着闪，读秒开始之前的绿灯前段是常亮绿人。
 	 * 红灯不读秒，红灯时长本身就是“直行黄灯 + 直行红灯”。</p>
 	 *
 	 * <p>封灯：红人 / 绿人各由红、绿灯位管；人行灯的黄色 88 是<b>人行绿灯的读秒</b>，
@@ -276,7 +277,8 @@ public class TrafficLightDisplayRenderer implements BlockEntityRenderer<TrafficL
 		}
 		// 读秒窗口内人形改用“靠左缩窄”的一版，好让右边的黄色数字有位置；窗口外人形居中
 		final boolean counting = greenRemaining > 0 && greenRemaining <= TrafficLightR2PlanBlock.COUNTDOWN_WINDOW_TICKS;
-		final boolean lampDark = GreenFlash.isDark(greenRemaining - partialTick);
+		// 人行绿灯从 15 秒读秒开始就闪，1 秒一个周期（灭 10 tick / 亮 10 tick）；数字不跟着闪
+		final boolean lampDark = GreenFlash.isPedestrianDark(greenRemaining - partialTick);
 		// 路口给出黄灯时车流已在收尾，行人必须停：人行灯显示红灯而不是灭掉。
 		// （相位 5 未被接管的那种“只需要闪”的情况，已经在上面按黄色 88 处理并返回。）
 		PedestrianDisplay lamp = display.isGreenFamily()

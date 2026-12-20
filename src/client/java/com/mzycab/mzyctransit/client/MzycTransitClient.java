@@ -33,6 +33,19 @@ public class MzycTransitClient implements ClientModInitializer {
 		MzycTransit.BAN_LIGHT_SCREEN_OPENER = MzycTransitClient::openBanScreen;
 		CustomPhaseClientData.init();
 		com.mzycab.mzyctransit.client.phase6.Phase6ClientData.init();
+		// 图片 / 视频粘贴：同步表、墙面渲染、悬浮 Shift 1 秒开图库与缩略图缓存
+		com.mzycab.mzyctransit.client.picture.PictureClientData.init();
+		com.mzycab.mzyctransit.client.picture.PictureUploadClient.init();
+		com.mzycab.mzyctransit.client.picture.PictureWallRenderer.init();
+		com.mzycab.mzyctransit.client.picture.PictureClientInteraction.init();
+		MzycTransit.PICTURE_LIBRARY_OPENER = com.mzycab.mzyctransit.client.picture.PictureLibraryScreen::open;
+		MzycTransit.PICTURE_SELECTED_GETTER = () -> {
+			com.mzycab.mzyctransit.picture.PictureLibrary.Entry entry =
+					com.mzycab.mzyctransit.client.picture.PictureClientData.selectedEntry();
+			return entry == null ? null : entry.id();
+		};
+		MzycTransit.PICTURE_PASTE_ACTION = com.mzycab.mzyctransit.client.picture.PictureClientData::onPasteClicked;
+		MzycTransit.PICTURE_ERASE_ACTION = com.mzycab.mzyctransit.client.picture.PictureClientData::onEraseClicked;
 		// 灯头破坏碎屑：客户端工厂直接 new TerrainParticle，绕开原版
 		// TerrainParticle$Provider 里对 noTerrainParticles 标记的拒收检查。
 		// 粒子贴图仍取自方块状态的 particle 贴图，颜色就是红/黄/绿/灰。

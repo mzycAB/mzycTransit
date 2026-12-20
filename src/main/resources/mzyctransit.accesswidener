@@ -21,3 +21,6 @@ accessible field net/minecraft/client/gui/font/FontManager fontSets Ljava/util/M
 # 站名牌自建 RenderType 要 new 这两个内部类（原版是 protected 内部类）
 accessible class net/minecraft/client/renderer/RenderType$CompositeState
 accessible class net/minecraft/client/renderer/RenderStateShard$TextureStateShard
+
+# 图片/视频库：悬浮在物品槽上方判断鼠标下的槽位（holding Shift 1 秒打开图库）
+accessible field net/minecraft/client/gui/screens/inventory/AbstractContainerScreen hoveredSlot Lnet/minecraft/world/inventory/Slot;

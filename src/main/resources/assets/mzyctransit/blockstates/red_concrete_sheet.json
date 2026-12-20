@@ -1,0 +1,8 @@
+{
+	"variants": {
+		"facing=north": {"model": "mzyctransit:block/red_concrete_sheet"},
+		"facing=east": {"model": "mzyctransit:block/red_concrete_sheet", "y": 90},
+		"facing=south": {"model": "mzyctransit:block/red_concrete_sheet", "y": 180},
+		"facing=west": {"model": "mzyctransit:block/red_concrete_sheet", "y": 270}
+	}
+}

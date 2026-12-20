@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "mzyctransit",
-  "version": "1.33.1204",
+  "version": "1.34.1204",
   "name": "mzycTransit",
   "description": "mzycTransit adds modular traffic light heads, pedestrian signals, poles and mounting hardware to Minecraft, together with a dashboard for junction phase timing, button-triggered signal groups, and optional railway section control. It also bundles the former Crab Mzyc Transit content (platform screen doors, PSD glass walls, driver doors, PIDS and station name walls), which stays in its own creative tab. Minecraft Transit Railway is not required to run the mod; installing MTR enables the optional rail integration and the station/PSD content.",
   "authors": [

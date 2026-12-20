@@ -1,0 +1,19 @@
+{
+	"variants": {
+		"facing=north": {
+			"model": "mzyctransit:block/yellow_concrete_frame_thick_corner_bottom_south"
+		},
+		"facing=east": {
+			"model": "mzyctransit:block/yellow_concrete_frame_thick_corner_bottom_south",
+			"y": 90
+		},
+		"facing=south": {
+			"model": "mzyctransit:block/yellow_concrete_frame_thick_corner_bottom_south",
+			"y": 180
+		},
+		"facing=west": {
+			"model": "mzyctransit:block/yellow_concrete_frame_thick_corner_bottom_south",
+			"y": 270
+		}
+	}
+}

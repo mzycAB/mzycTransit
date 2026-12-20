@@ -11,7 +11,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 
 /**
  * 相位 6 的人行红绿灯：默认常红；所绑按钮一按、同组车道灯转红的那一刻转绿，
- * 亮人行绿灯时长（默认 20 秒，末 15 秒黄色读秒 15→01、末 3 秒人形闪）后转红，
+ * 亮人行绿灯时长（默认 20 秒，末 15 秒黄色读秒 15→01、同时人形按 1 秒周期闪）后转红，
  * 车道灯再多等 1 秒缓冲才回绿。
  */
 public class TrafficLightR2Phase6Block extends TrafficLightR2PlanBlock implements Phase6Light {

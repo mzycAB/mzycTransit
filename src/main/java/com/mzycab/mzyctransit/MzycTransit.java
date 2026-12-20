@@ -8,9 +8,13 @@ import com.mzycab.mzyctransit.block.BdPole7Block;
 import com.mzycab.mzyctransit.block.BdPole9Block;
 import com.mzycab.mzyctransit.block.BdPole2BaseBlock;
 import com.mzycab.mzyctransit.block.BdPole2SlabBlock;
+import com.mzycab.mzyctransit.block.ConcreteFrameBlock;
+import com.mzycab.mzyctransit.block.ConcreteSheetBlock;
+import com.mzycab.mzyctransit.block.ConcreteThickFrameBlock;
 import com.mzycab.mzyctransit.block.BdPole20Block;
 import com.mzycab.mzyctransit.block.BdPole21Block;
 import com.mzycab.mzyctransit.block.WhitePole4cBlock;
+import com.mzycab.mzyctransit.item.ConcreteFrameGeneratorItem;
 import com.mzycab.mzyctransit.item.CustomPhaseBoardItem;
 import com.mzycab.mzyctransit.item.TrafficLightBrushItem;
 import com.mzycab.mzyctransit.block.Display;
@@ -124,6 +128,15 @@ public class MzycTransit implements ModInitializer {
 		return decor().noTerrainParticles().strength(0.6F, 6.0F);
 	}
 
+	/** 混凝土片专用属性：和混凝土一样偏硬、石头音效；薄片不遮挡相邻方块。 */
+	private static BlockBehaviour.Properties concreteSheetDecor() {
+		return BlockBehaviour.Properties.of()
+				.mapColor(MapColor.STONE)
+				.strength(1.8F, 6.0F)
+				.noOcclusion()
+				.sound(SoundType.STONE);
+	}
+
 	/** 粗灰色圆杆（bd_pole_1） */
 	public static final Block BD_POLE_1 = new BdPole1Block(decor());
 	/** 细灰色杆（bd_pole_2） */
@@ -169,6 +182,18 @@ public class MzycTransit implements ModInitializer {
 	public static final Item CUSTOM_PHASE_BOARD = new CustomPhaseBoardItem(new Item.Properties().stacksTo(1));
 	/** 红绿灯刷子：MTR 刷子的复制品，右键手动按钮打开人行绿灯时长界面（不会按下按钮） */
 	public static final Item TRAFFIC_LIGHT_BRUSH = new TrafficLightBrushItem(new Item.Properties().stacksTo(1));
+	/** 混凝土片边框生成器：右键混凝土片，在连通的片墙外围放一圈 2px 同色边框 */
+	public static final Item CONCRETE_FRAME_GENERATOR =
+			new ConcreteFrameGeneratorItem(new Item.Properties().stacksTo(1));
+	/** 混凝土片粗边框生成器（8px 粗边框） */
+	public static final Item CONCRETE_FRAME_THICK_GENERATOR =
+			new ConcreteFrameGeneratorItem(new Item.Properties().stacksTo(1), true);
+	/** 图片黏贴器（刷子外观）：右键混凝土片墙，把选中的内置图片 / 视频贴到整面墙上 */
+	public static final Item PICTURE_PASTER =
+			new com.mzycab.mzyctransit.item.PicturePasterItem(new Item.Properties().stacksTo(1));
+	/** 图片黏贴删除器（刷子外观）：右键贴过图片 / 视频的混凝土片墙，删掉该媒体 */
+	public static final Item PICTURE_ERASER =
+			new com.mzycab.mzyctransit.item.PictureEraserItem(new Item.Properties().stacksTo(1));
 
 	/**
 	 * 动态竖向红绿灯的组合轴：相位 1..4 → 南北 / 东西 → 直行 / 左转 / 右转 / 调头。
@@ -465,6 +490,51 @@ public class MzycTransit implements ModInitializer {
 	/** 相位 6 的人行红绿灯。 */
 	public static Block r2Phase6Light(TrafficLightPlan.Axis axis) {
 		return R2_PHASE6_LIGHTS[axis.ordinal()];
+	}
+
+	// ------------------------------------------------------------ 16 色混凝土片
+	//
+	// 薄片造型来自 片.json（x=15..16 整面竖片），16 种颜色一一对应原版混凝土：
+	// 模型直接引用原版 <颜色>_concrete 贴图，颜色不可能有偏差；顺序也照原版混凝土来。
+
+	/** 混凝土片颜色表：顺序与原版混凝土一致（白、橙、品红、淡蓝、黄、黄绿、粉红、灰、淡灰、青、紫、蓝、棕、绿、红、黑）。 */
+	private static final String[] CONCRETE_SHEET_COLORS = {
+			"white", "orange", "magenta", "light_blue", "yellow", "lime", "pink",
+			"gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black" };
+
+	/** 16 色混凝土片。 */
+	public static final Block[] CONCRETE_SHEETS = new Block[CONCRETE_SHEET_COLORS.length];
+	/** 与 {@link #CONCRETE_SHEETS} 一一对应的注册 id：{@code <颜色>_concrete_sheet}。 */
+	public static final String[] CONCRETE_SHEET_IDS = new String[CONCRETE_SHEET_COLORS.length];
+	/** 16 色 × 8 种位置的混凝土片边框（隐藏，不进创造标签页；注册物品以便中键选取）。 */
+	public static final Block[][] CONCRETE_FRAMES =
+			new Block[CONCRETE_SHEET_COLORS.length][ConcreteFrameBlock.Part.values().length];
+	/** 与 {@link #CONCRETE_FRAMES} 一一对应的注册 id：{@code <颜色>_concrete_frame_<位置>}。 */
+	public static final String[][] CONCRETE_FRAME_IDS =
+			new String[CONCRETE_SHEET_COLORS.length][ConcreteFrameBlock.Part.values().length];
+	/** 16 色 × 8 种位置的混凝土片粗边框（8px，隐藏，不进创造标签页；注册物品以便中键选取）。 */
+	public static final Block[][] CONCRETE_THICK_FRAMES =
+			new Block[CONCRETE_SHEET_COLORS.length][ConcreteThickFrameBlock.Part.values().length];
+	/** 与 {@link #CONCRETE_THICK_FRAMES} 一一对应的注册 id：{@code <颜色>_concrete_frame_thick_<位置>}。 */
+	public static final String[][] CONCRETE_THICK_FRAME_IDS =
+			new String[CONCRETE_SHEET_COLORS.length][ConcreteThickFrameBlock.Part.values().length];
+
+	static {
+		for (int i = 0; i < CONCRETE_SHEET_COLORS.length; i++) {
+			CONCRETE_SHEETS[i] = new ConcreteSheetBlock(concreteSheetDecor(), CONCRETE_SHEET_COLORS[i]);
+			CONCRETE_SHEET_IDS[i] = CONCRETE_SHEET_COLORS[i] + "_concrete_sheet";
+			for (ConcreteFrameBlock.Part part : ConcreteFrameBlock.Part.values()) {
+				CONCRETE_FRAMES[i][part.ordinal()] = new ConcreteFrameBlock(concreteSheetDecor(), part);
+				CONCRETE_FRAME_IDS[i][part.ordinal()] =
+						CONCRETE_SHEET_COLORS[i] + "_concrete_frame_" + part.id();
+			}
+			for (ConcreteThickFrameBlock.Part part : ConcreteThickFrameBlock.Part.values()) {
+				CONCRETE_THICK_FRAMES[i][part.ordinal()] =
+						new ConcreteThickFrameBlock(concreteSheetDecor(), part);
+				CONCRETE_THICK_FRAME_IDS[i][part.ordinal()] =
+						CONCRETE_SHEET_COLORS[i] + "_concrete_frame_thick_" + part.id();
+			}
+		}
 	}
 
 	/**
@@ -955,6 +1025,15 @@ public class MzycTransit implements ModInitializer {
 	public static java.util.function.Function<BlockPos, Boolean> BAN_LIGHT_SCREEN_OPENER;
 
 	/**
+	 * 图片 / 视频功能的客户端钩子（主源码集不能直接引用客户端类，由 MzycTransitClient 注入）：
+	 * 右键混凝土片时的贴图 / 删除动作、打开内置选图界面、读取当前选中的媒体 id。专用服务端上为 null。
+	 */
+	public static java.util.function.Function<BlockPos, Boolean> PICTURE_PASTE_ACTION;
+	public static java.util.function.Function<BlockPos, Boolean> PICTURE_ERASE_ACTION;
+	public static Runnable PICTURE_LIBRARY_OPENER;
+	public static java.util.function.Supplier<String> PICTURE_SELECTED_GETTER;
+
+	/**
 	 * 屏蔽通道：客户端发 (位置, 屏蔽掩码)，服务端校验目标确实是运作中的红绿灯、玩家在附近，
 	 * 再把掩码写进方块实体。掩码是绝对值，不是切换位，重复发包也不会翻来覆去。
 	 */
@@ -1000,6 +1079,8 @@ public class MzycTransit implements ModInitializer {
 		// 相位 6：按钮分组、按下触发、人行绿灯时长与同步
 		com.mzycab.mzyctransit.phase6.Phase6Server.init();
 		com.mzycab.mzyctransit.traffic.CustomPhaseNetworking.init();
+		// 图片 / 视频粘贴：内置图库 + 墙面记录同步（只传媒体 id，不传文件）
+		com.mzycab.mzyctransit.picture.PictureNetworking.init();
 		register("bd_pole_1", BD_POLE_1);
 		register("bd_pole_2", BD_POLE_2);
 		register("bd_pole_3", BD_POLE_3);
@@ -1059,6 +1140,19 @@ public class MzycTransit implements ModInitializer {
 			register(R2_PHASE6_IDS[i], R2_PHASE6_LIGHTS[i]);
 		}
 		Registry.register(BuiltInRegistries.ITEM, id("traffic_light_brush"), TRAFFIC_LIGHT_BRUSH);
+		// 16 色混凝土片与它们的边框：模型引用原版对应颜色的混凝土贴图，注册顺序即原版混凝土顺序。
+		// 边框方块只注册（供生成器放置与中键选取），不加入创造标签页。
+		Registry.register(BuiltInRegistries.ITEM, id("concrete_frame_generator"), CONCRETE_FRAME_GENERATOR);
+		Registry.register(BuiltInRegistries.ITEM, id("concrete_frame_thick_generator"), CONCRETE_FRAME_THICK_GENERATOR);
+		Registry.register(BuiltInRegistries.ITEM, id("picture_paster"), PICTURE_PASTER);
+		Registry.register(BuiltInRegistries.ITEM, id("picture_eraser"), PICTURE_ERASER);
+		for (int i = 0; i < CONCRETE_SHEETS.length; i++) {
+			register(CONCRETE_SHEET_IDS[i], CONCRETE_SHEETS[i]);
+			for (int part = 0; part < CONCRETE_FRAMES[i].length; part++) {
+				register(CONCRETE_FRAME_IDS[i][part], CONCRETE_FRAMES[i][part]);
+				register(CONCRETE_THICK_FRAME_IDS[i][part], CONCRETE_THICK_FRAMES[i][part]);
+			}
+		}
 		// 常亮红绿灯（相位 7）：方块与物品一起注册，物品栏里与相位 1..5 排在一起
 		register("traffic_light_r2_static_red", R2_STATIC_RED);
 		register("traffic_light_r2_static_green", R2_STATIC_GREEN);
@@ -1132,6 +1226,16 @@ public class MzycTransit implements ModInitializer {
 					// 避让区间创建器 / 移除器：橙色外观，紧跟白色那套
 					entries.accept(com.mzycab.mzyctransit.mtr.AvoidZoneItems.CONNECTOR);
 					entries.accept(com.mzycab.mzyctransit.mtr.AvoidZoneItems.REMOVER);
+					// 16 色混凝土片：颜色和顺序照原版混凝土，依次排在标签页最后（前面放它们的边框生成器）
+					entries.accept(CONCRETE_FRAME_GENERATOR);
+					entries.accept(CONCRETE_FRAME_THICK_GENERATOR);
+					// 图片黏贴器 / 删除器：紧挨边框生成器，混凝土片仍保持在最后
+					entries.accept(PICTURE_PASTER);
+					entries.accept(PICTURE_ERASER);
+					for (Block sheet : CONCRETE_SHEETS) {
+						entries.accept(sheet.asItem());
+					}
+					// 混凝土片边框方块（16 色 × 8 种位置）不进创造栏：鼠标中键仍可选取
 					// 成品灯（相位 1–7 全部）不再进创造栏：鼠标中键仍可选取，见 移植.md §18
 				});
 
